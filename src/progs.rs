@@ -43,6 +43,24 @@ pub struct Program {
     /// The Steam app id the user gave (achievements, protonfixes); found
     /// from the game's files when none.
     pub steam_id: Option<u32>,
+    /// The shader cache's size limit, GB (0: the driver's own).
+    pub shader_gb: u32,
+}
+
+/// The environment that gives the driver's shader cache `gb` gigabytes:
+/// NVIDIA's (1 GB by itself, too small for big games) and Mesa's.
+pub fn shader_env(gb: u32) -> Vec<(String, String)> {
+    if gb == 0 {
+        return Vec::new();
+    }
+    vec![
+        ("__GL_SHADER_DISK_CACHE".into(), "1".into()),
+        (
+            "__GL_SHADER_DISK_CACHE_SIZE".into(),
+            (u64::from(gb) << 30).to_string(),
+        ),
+        ("MESA_SHADER_CACHE_MAX_SIZE".into(), format!("{gb}G")),
+    ]
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -642,7 +660,12 @@ pub fn games() -> Vec<Game> {
                         &split_args(&p.args),
                         "umu-default",
                     ),
-                    &p.env,
+                    // The user's own words last: they win.
+                    &shader_env(p.shader_gb)
+                        .iter()
+                        .map(|(k, v)| format!("{k}={v} "))
+                        .chain([p.env.clone()])
+                        .collect::<String>(),
                     crate::dllmods::overrides(&crate::dllmods::find(&crate::dllmods::dirs_of(
                         None,
                         Some(&p.exe),
@@ -1181,5 +1204,31 @@ mod real {
         );
         assert_eq!(f[0].title, "Fox");
         let _ = std::fs::remove_dir_all(&t);
+    }
+}
+
+#[cfg(test)]
+mod shader_tests {
+    use super::*;
+
+    #[test]
+    fn cache_size_env() {
+        assert!(shader_env(0).is_empty());
+        let e = shader_env(10);
+        assert!(e.contains(&("__GL_SHADER_DISK_CACHE_SIZE".into(), "10737418240".into())));
+        assert!(e.contains(&("MESA_SHADER_CACHE_MAX_SIZE".into(), "10G".into())));
+        // Into an own program's command, before the user's own words.
+        let cmd = vec![
+            "env".into(),
+            "-C".into(),
+            "/g".into(),
+            "WINEPREFIX=/p".into(),
+            "x".into(),
+        ];
+        let line: String = e.iter().map(|(k, v)| format!("{k}={v} ")).collect();
+        let v = with_env(cmd, &(line + "MESA_SHADER_CACHE_MAX_SIZE=1G"), None);
+        let at = |w: &str| v.iter().position(|x| x == w).unwrap();
+        assert!(at("MESA_SHADER_CACHE_MAX_SIZE=10G") < at("MESA_SHADER_CACHE_MAX_SIZE=1G"));
+        assert_eq!(v.last().unwrap(), "x");
     }
 }

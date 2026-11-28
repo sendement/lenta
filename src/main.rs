@@ -27,6 +27,7 @@ mod running;
 mod sandbox;
 mod sfx;
 mod sgdb;
+mod shine;
 mod sources;
 mod steamlib;
 mod store;

@@ -33,6 +33,7 @@ use wayland_protocols::wp::fractional_scale::v1::client::{
 };
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 
+use crate::shine::Rarity;
 use crate::trophy::{Tally, Tier};
 
 /// What one banner tells.
@@ -47,10 +48,13 @@ pub struct Card {
     pub total: u32,
     /// The grade this one reached, when it's a new one.
     pub new_tier: Option<String>,
+    /// The share of players who have it.
+    pub percent: Option<f32>,
 }
 
-const W: u32 = 520;
-const H: u32 = 112;
+// The plate is 500×104; the rest is room for its glow.
+const W: u32 = 540;
+const H: u32 = 136;
 const IN: f32 = 0.35;
 const STAY: f32 = 8.0;
 const OUT: f32 = 0.45;
@@ -83,8 +87,13 @@ struct Banner {
     icon: Option<egui::ColorImage>,
     texture: Option<egui::TextureHandle>,
     accent: (Color32, Color32),
+    /// The user's size (1 = 520 points wide) and whether it's at the bottom.
+    zoom: f32,
+    below: bool,
     /// How shown the last frame drawn was (held still: nothing to draw).
     drawn: f32,
+    drawn_at: Instant,
+    style: crate::config::RarityStyle,
 }
 
 pub fn tier_of(name: &str) -> Option<Tier> {
@@ -140,16 +149,24 @@ impl Banner {
             self.shown_at = Some(Instant::now());
         }
         let (show, _) = self.phase();
-        if show >= 1.0 && self.drawn >= 1.0 {
+        // A common one held still has nothing new to draw; a rare one
+        // moves, sixty times a second at most.
+        let still = Rarity::of(self.card.percent) == Rarity::Common;
+        if show >= 1.0
+            && self.drawn >= 1.0
+            && (still || self.drawn_at.elapsed() < Duration::from_millis(15))
+        {
             return;
         }
         self.drawn = show;
+        self.drawn_at = Instant::now();
+        // Drawn in the banner's own W×H points, scaled to its size.
         let (w, h) = self.size;
-        let ppp = self.scale as f32;
+        let ppp = (self.scale * self.zoom as f64) as f32;
         let mut raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
                 egui::Pos2::ZERO,
-                vec2(w as f32, h as f32),
+                vec2(w as f32, h as f32) / self.zoom,
             )),
             max_texture_side: self.painter.as_ref().map(|p| p.max_texture_side()),
             ..Default::default()
@@ -166,8 +183,13 @@ impl Banner {
         let card = &self.card;
         let tex = self.texture.as_ref().map(|t| t.id());
         let accent = self.accent;
+        let below = self.below;
+        let style = self.style;
+        let ph = self
+            .shown_at
+            .map_or(0.0, |t| crate::shine::phase(t.elapsed().as_secs_f64()));
         let mut out = self.ctx.run_ui(raw, |ui| {
-            draw(ui, card, tex, accent, show);
+            draw(ui, card, tex, accent, show, below, (style, ph));
         });
         let prims = self.ctx.tessellate(std::mem::take(&mut out.shapes), ppp);
         let px = (
@@ -193,38 +215,49 @@ pub(crate) fn draw(
     tex: Option<egui::TextureId>,
     (c1, c2): (Color32, Color32),
     show: f32,
+    from_below: bool,
+    (style, ph): (crate::config::RarityStyle, f32),
 ) {
     let p = ui.painter();
     let full = ui.max_rect();
+    // It comes from the screen edge it stands at.
+    let from = if from_below { 24.0 } else { -24.0 };
     let r = Rect::from_min_size(
-        pos2(full.left() + 10.0, full.top() + 6.0 - (1.0 - show) * 24.0),
-        vec2(full.width() - 20.0, full.height() - 16.0),
+        pos2(full.left() + 20.0, full.top() + 16.0 + (1.0 - show) * from),
+        vec2(full.width() - 40.0, full.height() - 32.0),
     );
     let a = show;
     let round = 20.0;
+    let ir = Rect::from_min_size(r.left_top() + vec2(16.0, 14.0), vec2(62.0, 62.0));
+    let rarity = Rarity::of(card.percent);
+    let plate = crate::shine::Plate {
+        rect: r,
+        round,
+        icon: ir,
+        rarity,
+        style,
+        ph,
+    };
+    let mut fx = p.clone();
+    fx.set_opacity(a);
     p.rect_filled(
         r.translate(vec2(0.0, 4.0)),
         round,
         Color32::from_black_alpha((90.0 * a) as u8),
     );
+    plate.under(&fx);
     p.rect_filled(
         r,
         round,
         Color32::from_rgba_unmultiplied(18, 20, 28, (238.0 * a) as u8),
     );
-    // A thin line of the accent along the top.
-    let line = Rect::from_min_size(
-        r.left_top() + vec2(round, 0.0),
-        vec2(r.width() - 2.0 * round, 3.0),
-    );
-    crate::ui::widgets::gradient_rect(p, line, c1.gamma_multiply(a), c2.gamma_multiply(a));
     p.rect_stroke(
         r,
         round,
         Stroke::new(1.0, Color32::from_white_alpha((28.0 * a) as u8)),
         egui::StrokeKind::Inside,
     );
-    let ir = Rect::from_min_size(r.left_top() + vec2(16.0, 14.0), vec2(62.0, 62.0));
+    plate.wash(&fx);
     match tex {
         Some(t) => {
             p.image(
@@ -245,6 +278,7 @@ pub(crate) fn draw(
             );
         }
     }
+    plate.over(&fx);
     let tx = ir.right() + 16.0;
     let right = r.right() - 84.0;
     let head = match card.new_tier.as_deref().and_then(tier_of) {
@@ -254,7 +288,15 @@ pub(crate) fn draw(
             crate::i18n::tr("tr_new"),
             crate::i18n::tr(t.key())
         ),
-        None => format!("{} · {}", crate::i18n::tr("ach_got"), card.game),
+        None if rarity == Rarity::Common => {
+            format!("{} · {}", crate::i18n::tr("ach_got"), card.game)
+        }
+        None => format!("{} · {}", crate::i18n::tr(rarity.key()), card.game),
+    };
+    let head_color = if rarity == Rarity::Common {
+        c1
+    } else {
+        rarity.color(ph)
     };
     let clip = |s: &str, size: f32, color: Color32| {
         let mut job = egui::text::LayoutJob::simple_singleline(
@@ -267,7 +309,7 @@ pub(crate) fn draw(
         job.wrap.break_anywhere = true;
         p.fonts_mut(|f| f.layout_job(job))
     };
-    let g = clip(&head, 13.0, c1.gamma_multiply(a));
+    let g = clip(&head, 13.0, head_color.gamma_multiply(a));
     p.galley(pos2(tx, r.top() + 14.0), g, Color32::WHITE);
     let g = clip(&card.name, 19.0, Color32::WHITE.gamma_multiply(a));
     p.galley(pos2(tx, r.top() + 33.0), g, Color32::WHITE);
@@ -294,7 +336,7 @@ pub(crate) fn draw(
             Color32::from_gray(200).gamma_multiply(a),
         );
         let bar = Rect::from_min_size(
-            pos2(r.left() + round, r.bottom() - 7.0),
+            pos2(r.left() + round, r.bottom() - 15.0),
             vec2(r.width() - 2.0 * round, 3.0),
         );
         crate::ui::widgets::bar(
@@ -386,17 +428,10 @@ impl LayerShellHandler for Banner {
         cfg: LayerSurfaceConfigure,
         _: u32,
     ) {
+        let or = |new: u32, own: u32| if new == 0 { own } else { new };
         let (w, h) = (
-            if cfg.new_size.0 == 0 {
-                W
-            } else {
-                cfg.new_size.0
-            },
-            if cfg.new_size.1 == 0 {
-                H
-            } else {
-                cfg.new_size.1
-            },
+            or(cfg.new_size.0, self.size.0),
+            or(cfg.new_size.1, self.size.1),
         );
         self.size = (w, h);
         if self.egl_window.is_none() {
@@ -606,9 +641,23 @@ pub fn run(card: Card) -> i32 {
         Some("lenta-achievement"),
         None,
     );
-    layer.set_anchor(Anchor::TOP);
-    layer.set_size(W, H);
-    layer.set_margin(28, 0, 0, 0);
+    let cfg = crate::config::Config::load();
+    let zoom = cfg.banner_size.clamp(60, 200) as f32 / 100.0;
+    let size = (
+        (W as f32 * zoom).round() as u32,
+        (H as f32 * zoom).round() as u32,
+    );
+    use crate::config::BannerPos as P;
+    let below = matches!(cfg.banner_pos, P::BottomLeft | P::Bottom | P::BottomRight);
+    let mut anchor = if below { Anchor::BOTTOM } else { Anchor::TOP };
+    match cfg.banner_pos {
+        P::TopLeft | P::BottomLeft => anchor |= Anchor::LEFT,
+        P::TopRight | P::BottomRight => anchor |= Anchor::RIGHT,
+        P::Top | P::Bottom => {}
+    }
+    layer.set_anchor(anchor);
+    layer.set_size(size.0, size.1);
+    layer.set_margin(18, 8, 22, 8);
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
     layer.set_exclusive_zone(-1);
     let _frac = fractional
@@ -622,7 +671,6 @@ pub fn run(card: Card) -> i32 {
         None
     };
     layer.commit();
-    let cfg = crate::config::Config::load();
     let ctx = egui::Context::default();
     crate::fonts::install(&ctx);
     let accent = (
@@ -640,7 +688,9 @@ pub fn run(card: Card) -> i32 {
         egl_surface: None,
         painter: None,
         ctx,
-        size: (W, H),
+        size,
+        zoom,
+        below,
         scale: 1.0,
         configured: false,
         frame_pending: false,
@@ -651,6 +701,8 @@ pub fn run(card: Card) -> i32 {
         texture: None,
         accent,
         drawn: -1.0,
+        drawn_at: Instant::now(),
+        style: cfg.rarity_style,
     };
     let Ok(mut event_loop) = EventLoop::<Banner>::try_new() else {
         return 3;

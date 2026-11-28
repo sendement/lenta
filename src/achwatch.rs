@@ -146,12 +146,42 @@ fn tell(it: &Item, ids: &[String], all_now: &HashSet<String>) {
             new_tier: after
                 .filter(|t| Some(*t) != before)
                 .map(|t| t.key().to_string()),
+            percent: a.and_then(|a| a.percent),
         };
         if cfg.ach_banner && show_banner(&card) {
             continue;
         }
         notify(it, &name, &desc, icon.as_deref());
     }
+}
+
+/// A sample banner, as the settings have it now.
+pub fn preview() {
+    if std::env::var_os("LENTA_DRY_RUN").is_some() {
+        return;
+    }
+    let card = crate::banner::Card {
+        game: "Lenta".into(),
+        name: crate::i18n::tr("banner_sample").into(),
+        desc: crate::i18n::tr("banner_sample_desc").into(),
+        got: 30,
+        total: 40,
+        new_tier: None,
+        // The rarest, to show the effects.
+        percent: Some(0.6),
+        ..Default::default()
+    };
+    std::thread::spawn(move || {
+        if !show_banner(&card) {
+            let it = Item {
+                key: String::new(),
+                title: card.game.clone(),
+                appid: 0,
+                files: Vec::new(),
+            };
+            notify(&it, &card.name, &card.desc, None);
+        }
+    });
 }
 
 /// Lenta's banner in a process of its own; false when it couldn't show.

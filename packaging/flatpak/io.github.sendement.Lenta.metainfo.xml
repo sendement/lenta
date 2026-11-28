@@ -41,6 +41,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.0" date="2026-11-29">
+      <description>
+        <ul>
+          <li>Earned achievements shine by how rare they are (rare, very rare, legendary): frame, glow or a running light, on the Achievements tab and the banner</li>
+          <li>The grade's header moves in its metal: waves, metal glint or aurora</li>
+          <li>Banner: place, size and a sample in Settings; tidier layout</li>
+          <li>Shader cache size per game (Steam games and own programs)</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-11-28">
       <description>
         <ul>

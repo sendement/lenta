@@ -1612,6 +1612,7 @@ fn banner() {
             got,
             total: 66,
             new_tier: new_tier.map(str::to_string),
+            percent: Some(if new_tier.is_some() { 3.0 } else { 0.6 }),
         };
         let img = icon.as_ref().and_then(|p| image::open(p).ok()).map(|i| {
             let i = i.to_rgba8();
@@ -1622,7 +1623,8 @@ fn banner() {
         });
         let mut tex: Option<egui::TextureHandle> = None;
         let mut h = egui_kittest::Harness::builder()
-            .with_size([520.0, 112.0])
+            // The harness keeps 8 points round the ui: the banner's own size inside.
+            .with_size([556.0, 152.0])
             .wgpu()
             .build_ui(move |ui| {
                 crate::fonts::install(ui.ctx());
@@ -1642,6 +1644,8 @@ fn banner() {
                         egui::Color32::from_rgb(170, 110, 255),
                     ),
                     1.0,
+                    false,
+                    (crate::config::RarityStyle::Glow, 0.3),
                 );
             });
         for _ in 0..5 {

@@ -47,6 +47,8 @@ enum Item {
     DllMods,
     /// Give GSE the achievements list it lacks.
     GseAch,
+    /// The shader cache's size.
+    Shaders,
 }
 
 impl App {
@@ -84,6 +86,15 @@ impl App {
                     }
                     if self.can_tricks(key) {
                         v.push((Item::Tricks, tr("pg_tricks").to_string(), None));
+                    }
+                    if self.can_shader_cache(key) {
+                        let n = self.shader_gb(key);
+                        let now = if n == 0 {
+                            String::new()
+                        } else {
+                            format!(": {n} {}", tr("sh_gb"))
+                        };
+                        v.push((Item::Shaders, format!("{}{now}", tr("sh_menu")), None));
                     }
                     if self.can_dll_mods(key) {
                         v.push((Item::DllMods, tr("dm_menu").to_string(), None));
@@ -161,6 +172,10 @@ impl App {
             (Item::Move, MenuFor::Game(k)) => {
                 self.menu = None;
                 self.manage_move(&k);
+            }
+            (Item::Shaders, MenuFor::Game(k)) => {
+                self.menu = None;
+                self.shader_menu(&k);
             }
             (Item::GseAch, MenuFor::Game(k)) => {
                 self.menu = None;

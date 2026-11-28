@@ -16,6 +16,33 @@ pub enum Shape {
     Landscape,
 }
 
+/// Where the achievement banner stands on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BannerPos {
+    TopLeft,
+    Top,
+    TopRight,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+/// How rare achievements are framed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RarityStyle {
+    Rim,
+    Glow,
+    Comet,
+}
+
+/// The moving background of a game's grade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GradeStyle {
+    Flow,
+    Metal,
+    Aurora,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Anchor {
     Center,
@@ -99,6 +126,11 @@ pub struct Config {
     pub ach_notify: bool,
     /// Lenta's own banner over the game (else the desktop's notification).
     pub ach_banner: bool,
+    pub banner_pos: BannerPos,
+    /// The banner's size, percent.
+    pub banner_size: u32,
+    pub rarity_style: RarityStyle,
+    pub grade_style: GradeStyle,
     /// With a Steam account: the owned games that aren't installed, in
     /// the library.
     pub show_uninstalled: bool,
@@ -175,6 +207,10 @@ impl Default for Config {
             trophy_badges: true,
             ach_notify: true,
             ach_banner: true,
+            banner_pos: BannerPos::Top,
+            banner_size: 100,
+            rarity_style: RarityStyle::Glow,
+            grade_style: GradeStyle::Aurora,
             show_uninstalled: true,
             theme_music: false,
             ui_sounds: true,

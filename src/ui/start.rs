@@ -337,7 +337,13 @@ impl App {
                     .iter()
                     .find(|x| &x.id == m)
                     .map(|x| x.name.clone())
-                    .unwrap_or_else(|| m.clone());
+                    .unwrap_or_else(|| {
+                        if m == crate::ui::progs::SHADERS {
+                            tr("sh_menu").to_string()
+                        } else {
+                            m.clone()
+                        }
+                    });
                 let mut what: Vec<String> = part.wrap.clone();
                 what.extend(part.env.keys().cloned());
                 lines.push((

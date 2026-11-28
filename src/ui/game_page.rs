@@ -983,8 +983,12 @@ impl App {
     }
 
     fn draw_achievements(&mut self, ui: &mut Ui, body: Rect, g: &Game, scroll: f32) -> f32 {
-        let p = ui.painter_at(body);
+        // Room at the sides for rare ones' glow.
+        let p = ui.painter_at(body.expand2(vec2(20.0, 0.0)));
         let (c1, c2) = self.accent;
+        let ph = crate::shine::phase(ui.input(|i| i.time));
+        // Whether anything on screen moves.
+        let mut moving = false;
         let list: Vec<Achievement> = match Some(self.store.achievements(g)) {
             Some(State::Ready(l)) => l.clone(),
             Some(State::Loading) => {
@@ -1011,14 +1015,25 @@ impl App {
         let got = list.iter().filter(|a| a.unlocked.is_some()).count();
         let mut y = body.top() - scroll;
         let pct = got as f32 / list.len().max(1) as f32;
-        // The grade: its mark at the left, its name and the next one.
+        // The grade: a panel moving in its metal, its mark, name and the
+        // next one.
         let tally = crate::trophy::Tally::of(&list);
-        let mark_c = pos2(body.left() + 26.0, y + 22.0);
-        match tally.tier() {
-            Some(t) => crate::trophy::mark(&p, mark_c, 50.0, t, 1.0),
-            None => crate::trophy::mark(&p, mark_c, 50.0, crate::trophy::Tier::Bronze, 0.25),
+        let panel = Rect::from_min_size(pos2(body.left(), y), vec2(body.width().min(780.0), 76.0));
+        if let Some(t) = tally.tier()
+            && panel.intersects(body)
+        {
+            crate::shine::grade(&p, panel, 14.0, t, self.cfg.grade_style, ph);
+            moving = true;
+        } else {
+            p.rect_filled(panel, 14.0, Color32::from_black_alpha(80));
         }
-        let left = body.left() + 62.0;
+        let mark_c = pos2(panel.left() + 40.0, panel.center().y);
+        p.circle_filled(mark_c, 28.0, Color32::from_black_alpha(100));
+        match tally.tier() {
+            Some(t) => crate::trophy::mark(&p, mark_c, 44.0, t, 1.0),
+            None => crate::trophy::mark(&p, mark_c, 44.0, crate::trophy::Tier::Bronze, 0.25),
+        }
+        let left = panel.left() + 80.0;
         let grade = match (tally.tier(), tally.to_next()) {
             (Some(t), Some((n, more))) => format!(
                 "{} · {} {} {} {more}",
@@ -1036,16 +1051,16 @@ impl App {
             ),
             (None, None) => String::new(),
         };
-        let gw = body.width().min(700.0) + body.left() - left;
+        let gw = panel.right() - 18.0 - left;
         p.text(
-            pos2(left + gw, y + 4.0),
+            pos2(left + gw, y + 18.0),
             Align2::RIGHT_TOP,
             grade,
             FontId::proportional(16.0),
-            Color32::from_gray(190),
+            Color32::from_gray(225),
         );
         p.text(
-            pos2(left, y),
+            pos2(left, y + 14.0),
             Align2::LEFT_TOP,
             format!(
                 "{}: {got} / {}  ({:.0}%)",
@@ -1056,14 +1071,17 @@ impl App {
             FontId::proportional(20.0),
             Color32::WHITE,
         );
+        let (b1, b2) = tally
+            .tier()
+            .map_or((c1, c2), |t| (t.colors().1, t.colors().0));
         widgets::bar(
             &p,
-            Rect::from_min_size(pos2(left, y + 34.0), vec2(gw, 8.0)),
+            Rect::from_min_size(pos2(left, y + 50.0), vec2(gw, 8.0)),
             pct,
-            c1,
-            c2,
+            b1,
+            b2,
         );
-        y += 64.0;
+        y += 94.0;
         if self.can_gse_ach(&g.key) {
             let mut job = egui::text::LayoutJob::simple(
                 tr("gse_hint").to_string(),
@@ -1074,7 +1092,7 @@ impl App {
             job.wrap.max_rows = 2;
             let hg = p.fonts_mut(|f| f.layout_job(job));
             let h = hg.size().y;
-            p.galley(pos2(body.left(), y - 18.0), hg, Color32::WHITE);
+            p.galley(pos2(body.left(), y - 10.0), hg, Color32::WHITE);
             y += h + 6.0;
         }
         let mut sorted = list;
@@ -1089,7 +1107,7 @@ impl App {
                     .total_cmp(&a.percent.unwrap_or(0.0)),
             ),
         });
-        let row_h = 84.0;
+        let row_h = 90.0;
         let (inside, sel) = self
             .game
             .as_ref()
@@ -1125,18 +1143,31 @@ impl App {
             .unwrap_or_default();
         let mut clicked = None;
         for (ai, a) in sorted.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(body.left(), y), vec2(body.width(), row_h - 10.0));
+            let r = Rect::from_min_size(pos2(body.left(), y), vec2(body.width(), row_h - 16.0));
             y += row_h;
             if r.bottom() < body.top() || r.top() > body.bottom() {
                 continue;
             }
             let got = a.unlocked.is_some();
+            let ir = Rect::from_min_size(r.left_top() + vec2(14.0, 9.0), vec2(56.0, 56.0));
+            let rarity = crate::shine::Rarity::of(a.percent);
+            // Only what's earned shines.
+            let plate = crate::shine::Plate {
+                rect: r,
+                round: 14.0,
+                icon: ir,
+                rarity: if got { rarity } else { Default::default() },
+                style: self.cfg.rarity_style,
+                ph,
+            };
+            moving |= plate.rarity != crate::shine::Rarity::Common;
+            plate.under(&p);
             p.rect_filled(
                 r,
                 14.0,
                 Color32::from_black_alpha(if got { 120 } else { 80 }),
             );
-            let ir = Rect::from_min_size(r.left_top() + vec2(14.0, 9.0), vec2(56.0, 56.0));
+            plate.wash(&p);
             let icon = if got {
                 a.icon.as_ref()
             } else {
@@ -1156,8 +1187,15 @@ impl App {
                     widgets::icon(&p, ir.center(), 26.0, Icon::Trophy, Color32::from_gray(150));
                 }
             }
+            plate.over(&p);
+            // The chosen one's frame stands just outside the rarity's.
             if inside && ai == sel {
-                p.rect_stroke(r, 14.0, Stroke::new(2.5, c1), StrokeKind::Inside);
+                p.rect_stroke(
+                    r.expand(4.0),
+                    18.0,
+                    Stroke::new(2.5, c1),
+                    StrokeKind::Inside,
+                );
             }
             if ui
                 .interact(r.intersect(body), ui.id().with(("ach", ai)), Sense::click())
@@ -1200,29 +1238,47 @@ impl App {
                 let dg = p.fonts_mut(|f| f.layout_job(job));
                 p.galley(pos2(tx, r.top() + 38.0), dg, Color32::WHITE);
             }
-            // When it was earned, and how many players have it.
-            let when = a.unlocked.filter(|t| *t > 0).map(date);
+            // How rare, when it was earned, and how many players have it.
+            let named = (rarity != crate::shine::Rarity::Common).then(|| {
+                let c = if got {
+                    rarity.color(ph)
+                } else {
+                    Color32::from_gray(140)
+                };
+                (tr(rarity.key()).to_string(), 14.0, c)
+            });
+            let when = a
+                .unlocked
+                .filter(|t| *t > 0)
+                .map(|t| (date(t), 15.0, Color32::from_gray(190)));
             let share = a.percent.map(|v| {
                 let n = format!("{v:.1}");
                 let n = if i18n::ru() { n.replace('.', ",") } else { n };
-                format!("{n}% {}", tr("of_players"))
+                (
+                    format!("{n}% {}", tr("of_players")),
+                    13.0,
+                    Color32::from_gray(140),
+                )
             });
-            let lines: Vec<(String, f32, u8)> = [(when, 15.0, 190), (share, 13.0, 140)]
-                .into_iter()
-                .filter_map(|(t, size, gray)| Some((t?, size, gray)))
-                .collect();
-            let step = 22.0;
+            let lines: Vec<(String, f32, Color32)> =
+                [named, when, share].into_iter().flatten().collect();
+            let step = 21.0;
             let mut ly = r.center().y - step * (lines.len() as f32 - 1.0) / 2.0;
-            for (text, size, gray) in lines {
+            for (text, size, color) in lines {
                 p.text(
                     pos2(r.right() - 18.0, ly),
                     Align2::RIGHT_CENTER,
                     text,
                     FontId::proportional(size),
-                    Color32::from_gray(gray),
+                    color,
                 );
                 ly += step;
             }
+        }
+        // Moving things are redrawn while lenta is in front.
+        if moving && ui.input(|i| i.focused) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
         }
         if let Some(ai) = clicked
             && let Some(v) = self.game.as_mut()

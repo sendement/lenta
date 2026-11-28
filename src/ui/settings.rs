@@ -51,6 +51,11 @@ pub enum S {
     TrophyBadges,
     AchNotify,
     AchBanner,
+    BannerPos,
+    BannerSize,
+    BannerTry,
+    RarityStyle,
+    GradeStyle,
     Rescan,
     Account,
     Uninstalled,
@@ -122,8 +127,13 @@ const ROWS: &[Row] = &[
     Row::Item(S::Rescan),
     Row::Head("s_ach"),
     Row::Item(S::TrophyBadges),
+    Row::Item(S::RarityStyle),
+    Row::Item(S::GradeStyle),
     Row::Item(S::AchNotify),
     Row::Item(S::AchBanner),
+    Row::Item(S::BannerPos),
+    Row::Item(S::BannerSize),
+    Row::Item(S::BannerTry),
     Row::Head("s_account"),
     Row::Item(S::Account),
     Row::Item(S::Uninstalled),
@@ -180,9 +190,13 @@ fn kind(s: S) -> Kind {
         | S::ThemeMusicRibbon
         | S::UiSounds => Kind::Toggle,
         S::Color1 | S::Color2 => Kind::Color,
-        S::Rescan | S::Account | S::Sgdb | S::SoundStore | S::SteamLibs | S::Prefixes => {
-            Kind::Button
-        }
+        S::Rescan
+        | S::Account
+        | S::Sgdb
+        | S::SoundStore
+        | S::SteamLibs
+        | S::Prefixes
+        | S::BannerTry => Kind::Button,
         _ => Kind::Choice,
     }
 }
@@ -226,6 +240,11 @@ fn label(s: S) -> &'static str {
         S::TrophyBadges => "ach_badges",
         S::AchNotify => "ach_notify",
         S::AchBanner => "ach_banner",
+        S::BannerPos => "banner_pos",
+        S::BannerSize => "banner_size",
+        S::BannerTry => "banner_try",
+        S::RarityStyle => "rarity_style",
+        S::GradeStyle => "grade_style",
         S::Rescan => "rescan",
         S::Account => "account",
         S::Uninstalled => "show_uninstalled",
@@ -311,6 +330,30 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
         S::Anchor => c.anchor = cycle(&[Anchor::Center, Anchor::Start], c.anchor, d),
         S::Sort => c.sort = cycle(&[Sort::Recent, Sort::Name, Sort::Playtime], c.sort, d),
         S::Shape => c.shape = cycle(&[Shape::Portrait, Shape::Landscape], c.shape, d),
+        S::BannerPos => {
+            use crate::config::BannerPos as P;
+            c.banner_pos = cycle(
+                &[
+                    P::TopLeft,
+                    P::Top,
+                    P::TopRight,
+                    P::BottomLeft,
+                    P::Bottom,
+                    P::BottomRight,
+                ],
+                c.banner_pos,
+                d,
+            )
+        }
+        S::BannerSize => c.banner_size = cycle(&[80, 100, 125, 150], c.banner_size, d),
+        S::RarityStyle => {
+            use crate::config::RarityStyle as R;
+            c.rarity_style = cycle(&[R::Rim, R::Glow, R::Comet], c.rarity_style, d)
+        }
+        S::GradeStyle => {
+            use crate::config::GradeStyle as G;
+            c.grade_style = cycle(&[G::Flow, G::Metal, G::Aurora], c.grade_style, d)
+        }
         S::LibShape => c.lib_shape = cycle(&[Shape::Portrait, Shape::Landscape], c.lib_shape, d),
         S::TiltMode => c.tilt_mode = cycle(&[TiltMode::Flow, TiltMode::Fan], c.tilt_mode, d),
         S::SoundPack => {
@@ -338,6 +381,41 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
 
 fn choice_text(c: &Config, s: S) -> &'static str {
     tr(match s {
+        S::BannerPos => {
+            use crate::config::BannerPos as P;
+            match c.banner_pos {
+                P::TopLeft => "pos_tl",
+                P::Top => "pos_t",
+                P::TopRight => "pos_tr",
+                P::BottomLeft => "pos_bl",
+                P::Bottom => "pos_b",
+                P::BottomRight => "pos_br",
+            }
+        }
+        S::BannerSize => {
+            return match c.banner_size {
+                80 => "80%",
+                125 => "125%",
+                150 => "150%",
+                _ => "100%",
+            };
+        }
+        S::RarityStyle => {
+            use crate::config::RarityStyle as R;
+            match c.rarity_style {
+                R::Rim => "fx_rim",
+                R::Glow => "fx_glow",
+                R::Comet => "fx_comet",
+            }
+        }
+        S::GradeStyle => {
+            use crate::config::GradeStyle as G;
+            match c.grade_style {
+                G::Flow => "fx_flow",
+                G::Metal => "fx_metal",
+                G::Aurora => "fx_aurora",
+            }
+        }
         S::Lang => match c.lang {
             Lang::Auto => "lang_auto",
             Lang::Ru => return "Русский",
@@ -432,6 +510,8 @@ fn relevant(c: &Config, s: S) -> bool {
         S::BgDim => c.bg_hero,
         S::Account | S::Uninstalled | S::SteamLibs => c.steam,
         S::Prefixes => c.own,
+        S::AchBanner => c.ach_notify,
+        S::BannerPos | S::BannerSize | S::BannerTry => c.ach_notify && c.ach_banner,
         S::MusicVolume | S::ThemeMusicRibbon => c.theme_music,
         S::SoundPack | S::SoundVolume => c.ui_sounds,
         _ => true,
@@ -526,6 +606,11 @@ impl App {
                 S::SoundStore => self.go(crate::app::Page::Sounds),
                 S::SteamLibs => self.open_libraries(),
                 S::Prefixes => self.open_prefixes(),
+                S::BannerTry => {
+                    // The banner reads the settings from disk.
+                    self.cfg.save();
+                    crate::achwatch::preview();
+                }
                 _ => {}
             },
             Kind::Slider { .. } => {}
@@ -903,6 +988,7 @@ impl App {
                     S::Sgdb if self.sgdb.has_key == Some(true) => tr("sgdb_disconnect").to_string(),
                     S::Sgdb => tr("sgdb_connect").to_string(),
                     S::SoundStore | S::SteamLibs | S::Prefixes => tr("open").to_string(),
+                    S::BannerTry => tr("banner_show").to_string(),
                     _ if self.scanning => "…".to_string(),
                     _ => "↻".to_string(),
                 };

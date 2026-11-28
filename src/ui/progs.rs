@@ -863,4 +863,77 @@ impl App {
             },
         );
     }
+
+    /// Can lenta set this game's shader cache: a Steam game (through the
+    /// launch script) or an own program.
+    pub fn can_shader_cache(&self, key: &str) -> bool {
+        self.game_by_key(key).is_some_and(|g| {
+            g.installed
+                && (g.source == crate::game::Source::Own
+                    || (g.steam_appid.is_some() && g.key.starts_with("steam:")))
+        })
+    }
+
+    /// The size set for it, GB (0: the driver's own).
+    pub fn shader_gb(&self, key: &str) -> u32 {
+        if let Some(id) = progs::id_of(key) {
+            return Store::load().program(id).map_or(0, |p| p.shader_gb);
+        }
+        self.launch
+            .get(key)
+            .and_then(|s| s.parts.get(SHADERS))
+            .and_then(|p| p.env.get("__GL_SHADER_DISK_CACHE_SIZE"))
+            .and_then(|v| v.parse::<u64>().ok())
+            .map_or(0, |b| (b >> 30) as u32)
+    }
+
+    pub fn shader_menu(&mut self, key: &str) {
+        const SIZES: [u32; 5] = [0, 4, 10, 20, 50];
+        let Some(g) = self.game_by_key(key) else {
+            return;
+        };
+        let title = format!("{} «{}»", tr("sh_menu"), g.title);
+        let now = self.shader_gb(key);
+        let rows = SIZES
+            .iter()
+            .map(|&n| {
+                let name = if n == 0 {
+                    tr("sh_default").to_string()
+                } else {
+                    format!("{n} {}", tr("sh_gb"))
+                };
+                let mark = if n == now { "   ✓" } else { "" };
+                Row::new(format!("{name}{mark}"), "")
+            })
+            .collect();
+        let key = key.to_string();
+        self.choose(title, tr("sh_note"), rows, move |app, i| {
+            app.set_shader_gb(&key, SIZES[i.min(SIZES.len() - 1)]);
+        });
+    }
+
+    fn set_shader_gb(&mut self, key: &str, gb: u32) {
+        if let Some(id) = progs::id_of(key) {
+            if self.save_store(|s| {
+                if let Some(p) = s.programs.iter_mut().find(|p| p.id == id) {
+                    p.shader_gb = gb;
+                }
+            }) {
+                self.rescan();
+            }
+            return;
+        }
+        // Steam's options are looked at first, so they're kept as they are.
+        self.start_sync(key);
+        let env = progs::shader_env(gb);
+        let part = (!env.is_empty()).then(|| crate::launch::Part {
+            env: env.into_iter().collect(),
+            wrap: Vec::new(),
+        });
+        self.launch.set_part(key, SHADERS, part);
+        self.start_push(key);
+    }
 }
+
+/// The name of lenta's own part in a game's launch script.
+pub const SHADERS: &str = "lenta-shaders";

@@ -59,13 +59,21 @@ While playing, each achievement shows on Lenta's own banner over the game (a
 wlr-layer-shell overlay surface, top middle, clicks pass through) with its
 icon, name, the game's tally and grade; where the desktop has no layer-shell
 (GNOME, gamescope) it's a desktop notification instead. Both can be turned
-off in Settings → Achievements.
+off in Settings → Achievements, where the banner's place (six spots along the
+top and bottom) and size (80–150%) are chosen and a sample can be shown.
 
 Grades by how many of a game's achievements are earned: bronze from 25%,
 silver from 50%, gold from 75%, a platinum cup for all of them. They're shown
 on the cards and the Achievements tab (with how many more the next grade
 takes); installed games are counted in the background and kept in
 `~/.cache/lenta/trophies.json`.
+
+What's earned shines by how rare it is (the share of Steam players who have
+it): rare up to 20 %, very rare under 5 %, legendary under 1 % — on the
+Achievements tab and the banner, drawn as a frame, a glow (default) or a
+light running round. The tab's header moves in the grade's metal: waves, a
+metal glint or an aurora (default). Both are chosen in Settings →
+Achievements.
 
 ### Steam account and client (optional)
 
@@ -132,6 +140,15 @@ makes a library there (`<drive>/SteamLibrary`).
   first), the game marked not installed, and Hydra started again in the
   tray. Prefixes stay.
 - From the terminal: `lenta --move APPID FOLDER`.
+
+### Shader cache
+
+A game's menu → **Shader cache** sets how much the graphics driver keeps of
+compiled shaders (4–50 GB; NVIDIA's own limit is 1 GB, which big games
+outgrow and stutter again): `__GL_SHADER_DISK_CACHE_SIZE` for NVIDIA,
+`MESA_SHADER_CACHE_MAX_SIZE` for Mesa. Steam games get it through the launch
+script (written to Steam's launch options while it's closed, yours kept),
+own programs in their environment.
 
 ### Own programs (Wine, Proton)
 
