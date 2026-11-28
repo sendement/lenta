@@ -18,6 +18,8 @@ use crate::ui::widgets::{Btn, Glyphs};
 pub enum Page {
     Home,
     Library,
+    Trophies,
+    Events,
     System,
     Proton,
     Sounds,
@@ -34,6 +36,8 @@ impl Page {
         match self {
             Page::Home => "home",
             Page::Library => "library",
+            Page::Trophies => "hall",
+            Page::Events => "events",
             Page::System => "system",
             Page::Proton => "proton",
             Page::Sounds => "sound_store",
@@ -73,6 +77,7 @@ pub enum Tab {
     Overview,
     Achievements,
     Screenshots,
+    Events,
     Compat,
     Versions,
     Art,
@@ -93,7 +98,8 @@ impl Tab {
             Tab::Versions => 4,
             Tab::Art => 5,
             Tab::Launch => 6,
-            Tab::Module(i) => 7 + i as usize,
+            Tab::Events => 7,
+            Tab::Module(i) => 8 + i as usize,
         }
     }
 }
@@ -198,6 +204,13 @@ pub struct App {
     /// few seconds: the game page asks each frame).
     pub gse_seen: std::cell::RefCell<std::collections::HashMap<String, (Instant, bool)>>,
     /// Games whose emulator keeps achievements, watched while they run.
+    pub recaps: crate::ui::recap::Recaps,
+    pub journal: crate::journal::Shared,
+    journal_games: crate::journal::Games,
+    /// Sessions that ended, for the next frame.
+    pub(crate) ended: std::sync::Arc<std::sync::Mutex<Vec<crate::journal::Session>>>,
+    pub hall: crate::ui::hall::Hall,
+    pub events: crate::ui::events::Events,
     ach_watch: std::sync::Arc<std::sync::Mutex<Vec<crate::achwatch::Item>>>,
     /// Games that earned an achievement since last drawn.
     pub ach_earned: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
@@ -302,9 +315,34 @@ impl App {
                 actx.request_repaint();
             });
         }
+        let journal: crate::journal::Shared =
+            std::sync::Arc::new(std::sync::Mutex::new(crate::journal::load()));
+        let journal_games: crate::journal::Games = Default::default();
+        let ended: std::sync::Arc<std::sync::Mutex<Vec<crate::journal::Session>>> =
+            Default::default();
+        {
+            let (ended, jctx) = (ended.clone(), ctx.clone());
+            crate::journal::spawn(
+                journal_games.clone(),
+                running_shared.clone(),
+                journal.clone(),
+                move |s| {
+                    if let Ok(mut e) = ended.lock() {
+                        e.push(s);
+                    }
+                    jctx.request_repaint();
+                },
+            );
+        }
         let music_ctx = ctx.clone();
         let mut app = App {
             gse_seen: Default::default(),
+            recaps: Default::default(),
+            journal,
+            journal_games,
+            ended,
+            hall: Default::default(),
+            events: Default::default(),
             ach_watch,
             ach_earned,
             images: Images::new(ctx.clone()),
@@ -494,6 +532,23 @@ impl App {
                     .collect();
             }
             self.store.count_trophies(&self.games);
+            if let Ok(mut j) = self.journal_games.lock() {
+                *j = self
+                    .games
+                    .iter()
+                    .filter(|g| g.installed)
+                    .map(|g| {
+                        let want = crate::store::Want::of(g);
+                        let info = crate::journal::Info {
+                            title: g.title.clone(),
+                            appid: g.info_appid(),
+                            want: want.any().then_some(want),
+                        };
+                        (g.key.clone(), info)
+                    })
+                    .collect();
+            }
+            self.own_playtime();
             sources::sort(&mut self.games, self.cfg.sort);
             // Changes still waiting on Steam outlive the rescan.
             let pending = std::mem::take(&mut self.steam.pending);
@@ -670,6 +725,18 @@ impl App {
         }
     }
 
+    /// Lenta's own games have no launcher counting their time: the
+    /// journal does.
+    pub fn own_playtime(&mut self) {
+        let Ok(j) = self.journal.lock() else {
+            return;
+        };
+        for g in self.games.iter_mut().filter(|g| g.source == Source::Own) {
+            let (minutes, _) = crate::journal::played(&j, &g.key);
+            g.playtime_min = (minutes > 0).then_some(minutes);
+        }
+    }
+
     pub fn open_game(&mut self, key: String) {
         self.game = Some(GameView {
             key,
@@ -700,6 +767,8 @@ impl App {
         let mut v = vec![
             Page::Home,
             Page::Library,
+            Page::Trophies,
+            Page::Events,
             Page::System,
             Page::Proton,
             Page::Sounds,
@@ -838,6 +907,8 @@ impl App {
             || self.menu.is_some()
             || self.cedit.is_some()
             || self.mods.over.is_some()
+            || self.recaps.open.is_some()
+            || self.events.reading.is_some()
     }
 
     fn nav_mark(&self) -> NavMark {
@@ -1021,6 +1092,14 @@ impl App {
             self.confirm_input(a);
             return;
         }
+        if self.recaps.open.is_some() {
+            self.recap_input(a);
+            return;
+        }
+        if self.events.reading.is_some() {
+            self.reading_input(a);
+            return;
+        }
         if self.cedit.is_some() {
             self.cedit_input(a);
             return;
@@ -1108,6 +1187,8 @@ impl App {
         let back = match self.page {
             Page::Home => self.home_input(a),
             Page::Library => self.library_input(a),
+            Page::Trophies => self.hall_input(a),
+            Page::Events => self.events_input(a),
             Page::System => self.system_input(a),
             Page::Settings => self.settings_input(a),
             Page::About => a == Action::Back,
@@ -1135,6 +1216,16 @@ impl App {
         }
         if self.confirm.is_some() {
             return vec![(Btn::A, tr("yes")), (Btn::B, tr("cancel"))];
+        }
+        if self.recaps.open.is_some() {
+            return vec![(Btn::A, tr("recap_all")), (Btn::B, tr("recap_close"))];
+        }
+        if self.events.reading.is_some() {
+            return vec![
+                (Btn::A, tr("ev_in_browser")),
+                (Btn::Dpad, tr("scroll")),
+                (Btn::B, tr("recap_close")),
+            ];
         }
         if self.manage.pick.is_some() || self.modals.choose.is_some() {
             return vec![(Btn::A, tr("choose")), (Btn::B, tr("back"))];
@@ -1209,6 +1300,14 @@ impl App {
                 return vec![
                     (Btn::Dpad, tr("scroll")),
                     (Btn::A, tr("ach_toggle")),
+                    (Btn::B, tr("back")),
+                ];
+            }
+            if v.focus == crate::ui::game_page::INSIDE && v.tab == Tab::Events {
+                return vec![
+                    (Btn::A, tr("open")),
+                    (Btn::X, tr("ev_filter")),
+                    (Btn::Dpad, tr("scroll")),
                     (Btn::B, tr("back")),
                 ];
             }
@@ -1289,6 +1388,8 @@ impl App {
                 ),
                 (Btn::LT, tr("lib_launcher")),
             ],
+            Page::Trophies => vec![(Btn::A, tr("open")), (Btn::B, tr("back"))],
+            Page::Events => self.events_hints(),
             Page::System => vec![(Btn::A, tr("launch")), (Btn::LT, tr("filter"))],
             Page::Settings => vec![(Btn::Dpad, tr("change")), (Btn::B, tr("back"))],
             Page::About => vec![],
@@ -1526,6 +1627,8 @@ impl eframe::App for App {
                     match self.page {
                         Page::Home => self.draw_home(ui, body),
                         Page::Library => self.draw_library(ui, body),
+                        Page::Trophies => self.draw_hall(ui, body),
+                        Page::Events => self.draw_events(ui, body),
                         Page::System => self.draw_system(ui, body),
                         Page::Settings => self.draw_settings(ui, body),
                         Page::About => self.draw_about(ui, body),
@@ -1586,6 +1689,8 @@ impl eframe::App for App {
                 }
                 self.pump_portal();
                 self.draw_manage_job(ui, full);
+                self.draw_reading(ui, full);
+                self.draw_recap(ui, full);
                 if self.cedit.is_some() {
                     self.draw_cedit(ui, full);
                 }
@@ -1599,8 +1704,17 @@ impl eframe::App for App {
             });
         self.mods_tick();
         self.running_tick();
+        if self.page != Page::Trophies {
+            self.hall.fresh = false;
+        }
+        if self.page != Page::Events {
+            self.events.fresh = false;
+        }
         self.sound_watch(&ctx);
         self.save_later();
+        if focused && self.game.is_none() && self.events_moving() {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
         if self.animating() {
             ctx.request_repaint();
         } else if focused && self.cfg.glow > 0.0 && self.game.is_none() {

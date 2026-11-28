@@ -129,6 +129,10 @@ pub struct Config {
     pub banner_pos: BannerPos,
     /// The banner's size, percent.
     pub banner_size: u32,
+    /// The achievement sound's volume, percent (0: silent).
+    pub ach_volume: u32,
+    /// After a game: what was earned while it ran.
+    pub ach_recap: bool,
     pub rarity_style: RarityStyle,
     pub grade_style: GradeStyle,
     /// With a Steam account: the owned games that aren't installed, in
@@ -209,6 +213,8 @@ impl Default for Config {
             ach_banner: true,
             banner_pos: BannerPos::Top,
             banner_size: 100,
+            ach_volume: 60,
+            ach_recap: true,
             rarity_style: RarityStyle::Glow,
             grade_style: GradeStyle::Aurora,
             show_uninstalled: true,

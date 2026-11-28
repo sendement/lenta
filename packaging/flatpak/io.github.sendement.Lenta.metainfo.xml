@@ -41,6 +41,19 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.0" date="2026-11-29">
+      <description>
+        <ul>
+          <li>Events: a diary of sessions (short ones close together as one), figures by day, week, month and all time, and Steam news and patch notes</li>
+          <li>The same feed on each game's page: its sessions and news together</li>
+          <li>Awards: every grade, the games by progress and your rarest achievements</li>
+          <li>After a game, a summary of what was earned</li>
+          <li>Achievement sounds by rarity, and the banner plays out the moment of getting one</li>
+          <li>Play time of Lenta's own games is counted</li>
+          <li>Game page tabs scroll when they don't fit</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-11-29">
       <description>
         <ul>

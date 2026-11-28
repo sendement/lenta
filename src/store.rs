@@ -52,7 +52,7 @@ pub struct Store {
 
 /// What a game's achievements are read from.
 #[derive(Clone)]
-struct Want {
+pub struct Want {
     steam_id: Option<u32>,
     /// An own program with a known id: its save may have shown up since
     /// the scan, and with none yet the list is shown unearned.
@@ -62,7 +62,7 @@ struct Want {
 }
 
 impl Want {
-    fn of(g: &Game) -> Want {
+    pub fn of(g: &Game) -> Want {
         Want {
             steam_id: g.steam_appid,
             own_id: (g.source == crate::game::Source::Own)
@@ -73,13 +73,13 @@ impl Want {
         }
     }
 
-    fn any(&self) -> bool {
+    pub fn any(&self) -> bool {
         self.steam_id.is_some() || self.own_id.is_some() || self.emu.is_some()
     }
 
     /// The list, with how rare each one is when `rarity` (Steam's own
     /// games ask the store for it).
-    fn load(self, rarity: bool) -> Option<Vec<Achievement>> {
+    pub fn load(self, rarity: bool) -> Option<Vec<Achievement>> {
         let lang = crate::i18n::steam_lang();
         let own_id = self.own_id;
         let emu = self
@@ -192,8 +192,32 @@ impl Store {
         })
     }
 
+    /// Reads a game's achievements (on a thread of the caller's), with
+    /// how rare each is when asked; None for a game that has none.
+    pub fn loader(
+        &self,
+        g: &Game,
+    ) -> Option<impl FnOnce(bool) -> Option<Vec<Achievement>> + Send + 'static> {
+        let want = Want::of(g);
+        want.any().then_some(move |rarity| want.load(rarity))
+    }
+
     pub fn trophies(&self) -> &HashMap<String, crate::trophy::Tally> {
         &self.trophies
+    }
+
+    /// Tallies read elsewhere (the hall reads every game).
+    pub fn set_tallies(&mut self, all: Vec<(String, crate::trophy::Tally)>) {
+        let mut changed = false;
+        for (key, t) in all {
+            if self.trophies.get(&key) != Some(&t) {
+                self.trophies.insert(key, t);
+                changed = true;
+            }
+        }
+        if changed {
+            crate::trophy::save(&self.trophies);
+        }
     }
 
     /// Count this game again (it earned something while playing).

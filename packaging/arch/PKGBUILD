@@ -1,6 +1,6 @@
 # Maintainer: Sendem <18467008+sendement@users.noreply.github.com>
 pkgname=lenta
-pkgver=0.8.0
+pkgver=0.9.0
 pkgrel=1
 pkgdesc="Gamepad-first game launcher: Steam, Heroic, Lutris and Hydra games on a ribbon of cards"
 arch=('x86_64')

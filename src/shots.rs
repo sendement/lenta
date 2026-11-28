@@ -1600,10 +1600,15 @@ fn banner() {
         .and_then(|mut r| r.next())
         .and_then(|e| e.ok())
         .map(|e| e.path());
-    for (name, got, new_tier) in [
-        ("banner", 23u32, None),
-        ("banner-tier", 33, Some("tr_silver")),
-    ] {
+    let mut cases = vec![
+        ("banner".to_string(), 23u32, None, 4.0f32),
+        ("banner-tier".to_string(), 33, Some("tr_silver"), 4.0),
+    ];
+    // Moments of the arrival.
+    for (i, t) in [0.3, 0.7, 0.95, 1.2, 1.35, 1.7].into_iter().enumerate() {
+        cases.push((format!("banner-t{i}"), 33, Some("tr_silver"), t));
+    }
+    for (name, got, new_tier, t) in cases {
         let card = crate::banner::Card {
             game: "Phantom Blade Zero".into(),
             name: "Путь сердца".into(),
@@ -1645,7 +1650,7 @@ fn banner() {
                     ),
                     1.0,
                     false,
-                    (crate::config::RarityStyle::Glow, 0.3),
+                    (crate::config::RarityStyle::Glow, t),
                 );
             });
         for _ in 0..5 {
@@ -1656,5 +1661,232 @@ fn banner() {
             std::fs::create_dir_all(d).unwrap();
             shot.save(d.join(format!("{name}.png"))).unwrap();
         }
+    }
+}
+
+/// The hall of awards and the after-game window, on this machine's games.
+#[test]
+#[ignore]
+fn hall() {
+    use crate::app::Page;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    for (suffix, size) in [("", [1600.0, 900.0]), ("-small", [1280.0, 720.0])] {
+        let mut h = harness(size);
+        for _ in 0..200 {
+            h.step();
+            if !h.state().scanning {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        h.state_mut().go(Page::Trophies);
+        settle(&mut h, 150);
+        snap(&mut h, &dir, &format!("hall{suffix}"));
+        h.state_mut().handle(Action::Right);
+        h.state_mut().handle(Action::Down);
+        snap(&mut h, &dir, &format!("hall-rare{suffix}"));
+        // The window after a game, from a game that has something.
+        let found = h
+            .state()
+            .games
+            .iter()
+            .filter(|g| h.state().store.tally(&g.key).is_some_and(|t| t.got >= 4))
+            .find_map(|g| Some((g.key.clone(), g.title.clone(), h.state().store.loader(g)?)));
+        if let Some((key, title, load)) = found
+            && let Some(list) = load(true)
+        {
+            let got: Vec<_> =
+                crate::journal::earned_since(&list, Some(&Default::default()), u64::MAX)
+                    .into_iter()
+                    .take(4)
+                    .collect();
+            let after = crate::trophy::Tally::of(&list);
+            h.state_mut().recaps.open =
+                Some(crate::ui::recap::Recap::of(crate::journal::Session {
+                    key,
+                    title,
+                    secs: 84 * 60,
+                    before: crate::trophy::Tally {
+                        got: after.got.saturating_sub(got.len() as u32),
+                        total: after.total,
+                    },
+                    after,
+                    got,
+                    ..Default::default()
+                }));
+            snap(&mut h, &dir, &format!("recap{suffix}"));
+            h.state_mut().handle(Action::Accept);
+            snap(&mut h, &dir, &format!("recap-opened{suffix}"));
+            assert_eq!(
+                h.state().game.as_ref().map(|v| v.tab),
+                Some(crate::app::Tab::Achievements)
+            );
+        }
+    }
+}
+
+/// Events: a made-up journal on this machine's games (nothing is written:
+/// dry run), the figures, and real news from Steam.
+#[test]
+#[ignore]
+fn events() {
+    use crate::app::Page;
+    use crate::journal::{Got, Session};
+    use crate::trophy::Tally;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    for (suffix, size) in [("", [1600.0, 900.0]), ("-small", [1280.0, 720.0])] {
+        let mut h = harness(size);
+        for _ in 0..200 {
+            h.step();
+            if !h.state().scanning {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        let games: Vec<_> = h
+            .state()
+            .games
+            .iter()
+            .filter(|g| g.info_appid().is_some())
+            .take(5)
+            .cloned()
+            .collect();
+        let icons: Vec<_> = games
+            .iter()
+            .find_map(|g| h.state().store.loader(g)?(false))
+            .unwrap_or_default()
+            .into_iter()
+            .take(9)
+            .collect();
+        let now = crate::progs::now();
+        let mut all = Vec::new();
+        for i in 0..14u64 {
+            let g = &games[(i as usize * 3) % games.len()];
+            let got: Vec<Got> = icons
+                .iter()
+                .take([9, 0, 2, 0, 1][i as usize % 5])
+                .enumerate()
+                .map(|(n, a)| Got {
+                    id: a.id.clone(),
+                    name: a.name.clone(),
+                    desc: a.desc.clone(),
+                    icon: a.icon.clone(),
+                    percent: Some([0.5, 3.0, 12.0, 60.0][n % 4]),
+                })
+                .collect();
+            let n = got.len() as u32;
+            all.push(Session {
+                end: 0,
+                key: g.key.clone(),
+                title: g.title.clone(),
+                appid: g.info_appid(),
+                start: now - i * 86400 * 2 / 3 - 3600 * 3,
+                secs: 900 + (i * 2777) % 9000,
+                got,
+                before: Tally { got: 9, total: 40 },
+                after: Tally {
+                    got: 9 + n,
+                    total: 40,
+                },
+            });
+        }
+        all.reverse();
+        // A few short launches in a row: shown as one.
+        let mut short = all.last().unwrap().clone();
+        let base = short.got.clone();
+        for (n, (ago, secs)) in [(9000, 600), (7200, 1500), (4800, 420)]
+            .into_iter()
+            .enumerate()
+        {
+            short.start = now - ago + 7200;
+            short.end = short.start + secs;
+            short.secs = secs;
+            short.got = base.iter().skip(n * 2).take(n).cloned().collect();
+            all.push(short.clone());
+        }
+        *h.state().journal.lock().unwrap() = all;
+        h.state_mut().go(Page::Events);
+        snap(&mut h, &dir, &format!("events-diary{suffix}"));
+        h.state_mut().handle(Action::RightTrigger);
+        h.state_mut().handle(Action::Select);
+        snap(&mut h, &dir, &format!("events-week{suffix}"));
+        h.state_mut().handle(Action::Select);
+        snap(&mut h, &dir, &format!("events-month{suffix}"));
+        h.state_mut().handle(Action::RightTrigger);
+        for _ in 0..200 {
+            settle(&mut h, 2);
+        }
+        snap(&mut h, &dir, &format!("events-news{suffix}"));
+        h.state_mut().handle(Action::Select);
+        settle(&mut h, 3);
+        h.state_mut().handle(Action::Accept);
+        snap(&mut h, &dir, &format!("events-reading{suffix}"));
+        h.state_mut().handle(Action::Down);
+        h.state_mut().handle(Action::Back);
+        assert!(h.state().events.reading.is_none());
+        // A game's own feed: its sessions and news together.
+        let key = games[0].key.clone();
+        let mut mine = h.state().journal.lock().unwrap().clone();
+        // Fresh sessions of it, between its news.
+        for (i, s) in mine.iter_mut().rev().filter(|s| s.key == key).enumerate() {
+            if i > 3 {
+                s.start = now - i as u64 * 86400 * 9 - 3600;
+                s.end = 0;
+            }
+        }
+        *h.state().journal.lock().unwrap() = mine;
+        h.state_mut().open_game(key);
+        let at = h
+            .state()
+            .tabs_of(&games[0])
+            .iter()
+            .position(|t| *t == crate::app::Tab::Events)
+            .unwrap();
+        for _ in 0..at {
+            h.state_mut().handle(Action::RightTrigger);
+        }
+        settle(&mut h, 20);
+        snap(&mut h, &dir, &format!("game-events-tab{suffix}"));
+        let v = h.state_mut().game.as_mut().unwrap();
+        v.focus = at + 1;
+        h.state_mut().handle(Action::Down);
+        snap(&mut h, &dir, &format!("game-events{suffix}"));
+        h.state_mut().handle(Action::Down);
+        h.state_mut().handle(Action::Down);
+        snap(&mut h, &dir, &format!("game-events-down{suffix}"));
+        h.state_mut().handle(Action::Select);
+        h.state_mut().handle(Action::Select);
+        h.state_mut().handle(Action::Accept);
+        assert!(h.state().events.reading.is_some());
+        h.state_mut().handle(Action::Back);
+    }
+}
+
+/// A Steam game's tabs (it has the most) in a small window.
+#[test]
+#[ignore]
+fn many_tabs() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1280.0, 720.0]);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let most = h
+        .state()
+        .games
+        .iter()
+        .filter(|g| g.source == crate::game::Source::Steam)
+        .max_by_key(|g| h.state().tabs_of(g).len())
+        .map(|g| g.key.clone());
+    if let Some(k) = most {
+        h.state_mut().open_game(k);
+        snap(&mut h, &dir, "many-tabs");
+        // Back from the first to the last: the row follows.
+        h.state_mut().handle(Action::LeftTrigger);
+        snap(&mut h, &dir, "many-tabs-last");
     }
 }

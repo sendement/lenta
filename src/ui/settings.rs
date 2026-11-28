@@ -54,6 +54,8 @@ pub enum S {
     BannerPos,
     BannerSize,
     BannerTry,
+    AchVolume,
+    AchRecap,
     RarityStyle,
     GradeStyle,
     Rescan,
@@ -134,6 +136,8 @@ const ROWS: &[Row] = &[
     Row::Item(S::BannerPos),
     Row::Item(S::BannerSize),
     Row::Item(S::BannerTry),
+    Row::Item(S::AchVolume),
+    Row::Item(S::AchRecap),
     Row::Head("s_account"),
     Row::Item(S::Account),
     Row::Item(S::Uninstalled),
@@ -185,6 +189,7 @@ fn kind(s: S) -> Kind {
         | S::TrophyBadges
         | S::AchNotify
         | S::AchBanner
+        | S::AchRecap
         | S::Uninstalled
         | S::ThemeMusic
         | S::ThemeMusicRibbon
@@ -243,6 +248,8 @@ fn label(s: S) -> &'static str {
         S::BannerPos => "banner_pos",
         S::BannerSize => "banner_size",
         S::BannerTry => "banner_try",
+        S::AchVolume => "ach_volume",
+        S::AchRecap => "ach_recap",
         S::RarityStyle => "rarity_style",
         S::GradeStyle => "grade_style",
         S::Rescan => "rescan",
@@ -295,6 +302,7 @@ fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
         S::TrophyBadges => &mut c.trophy_badges,
         S::AchNotify => &mut c.ach_notify,
         S::AchBanner => &mut c.ach_banner,
+        S::AchRecap => &mut c.ach_recap,
         S::Uninstalled => &mut c.show_uninstalled,
         S::ThemeMusic => &mut c.theme_music,
         S::ThemeMusicRibbon => &mut c.theme_music_ribbon,
@@ -346,6 +354,7 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
             )
         }
         S::BannerSize => c.banner_size = cycle(&[80, 100, 125, 150], c.banner_size, d),
+        S::AchVolume => c.ach_volume = cycle(&[0, 30, 60, 100], c.ach_volume, d),
         S::RarityStyle => {
             use crate::config::RarityStyle as R;
             c.rarity_style = cycle(&[R::Rim, R::Glow, R::Comet], c.rarity_style, d)
@@ -391,6 +400,14 @@ fn choice_text(c: &Config, s: S) -> &'static str {
                 P::Bottom => "pos_b",
                 P::BottomRight => "pos_br",
             }
+        }
+        S::AchVolume => {
+            return match c.ach_volume {
+                0 => tr("snd_off"),
+                30 => "30%",
+                100 => "100%",
+                _ => "60%",
+            };
         }
         S::BannerSize => {
             return match c.banner_size {
@@ -512,6 +529,7 @@ fn relevant(c: &Config, s: S) -> bool {
         S::Prefixes => c.own,
         S::AchBanner => c.ach_notify,
         S::BannerPos | S::BannerSize | S::BannerTry => c.ach_notify && c.ach_banner,
+        S::AchVolume => c.ach_notify,
         S::MusicVolume | S::ThemeMusicRibbon => c.theme_music,
         S::SoundPack | S::SoundVolume => c.ui_sounds,
         _ => true,

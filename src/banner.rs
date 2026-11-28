@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Align2, Color32, FontId, Rect, Stroke, pos2, vec2};
+use egui::{Color32, FontId, Rect, Stroke, pos2, vec2};
 use khronos_egl as egl;
 use serde::{Deserialize, Serialize};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
@@ -58,6 +58,8 @@ const H: u32 = 136;
 const IN: f32 = 0.35;
 const STAY: f32 = 8.0;
 const OUT: f32 = 0.45;
+/// The moment of getting it: after this many seconds nothing of it moves.
+pub(crate) const ANIM: f32 = 2.2;
 
 struct Gl {
     egl: egl::Instance<egl::Static>,
@@ -93,6 +95,9 @@ struct Banner {
     /// How shown the last frame drawn was (held still: nothing to draw).
     drawn: f32,
     drawn_at: Instant,
+    /// The time into the show of the last frame drawn.
+    drawn_t: f32,
+    volume: u32,
     style: crate::config::RarityStyle,
 }
 
@@ -147,19 +152,25 @@ impl Banner {
         }
         if self.shown_at.is_none() {
             self.shown_at = Some(Instant::now());
+            let rarity = Rarity::of(self.card.percent);
+            let platinum = self.card.new_tier.as_deref() == Some(Tier::Platinum.key());
+            let volume = self.volume;
+            std::thread::spawn(move || crate::fanfare::play(rarity, platinum, volume));
         }
         let (show, _) = self.phase();
-        // A common one held still has nothing new to draw; a rare one
-        // moves, sixty times a second at most.
-        let still = Rarity::of(self.card.percent) == Rarity::Common;
+        // A common one held still, its arrival over, has nothing new to
+        // draw; the rest moves, sixty times a second at most.
+        let still = Rarity::of(self.card.percent) == Rarity::Common && self.drawn_t >= ANIM;
         if show >= 1.0
             && self.drawn >= 1.0
             && (still || self.drawn_at.elapsed() < Duration::from_millis(15))
         {
             return;
         }
+        let t = self.shown_at.map_or(0.0, |t| t.elapsed().as_secs_f32());
         self.drawn = show;
         self.drawn_at = Instant::now();
+        self.drawn_t = t;
         // Drawn in the banner's own W×H points, scaled to its size.
         let (w, h) = self.size;
         let ppp = (self.scale * self.zoom as f64) as f32;
@@ -185,11 +196,8 @@ impl Banner {
         let accent = self.accent;
         let below = self.below;
         let style = self.style;
-        let ph = self
-            .shown_at
-            .map_or(0.0, |t| crate::shine::phase(t.elapsed().as_secs_f64()));
         let mut out = self.ctx.run_ui(raw, |ui| {
-            draw(ui, card, tex, accent, show, below, (style, ph));
+            draw(ui, card, tex, accent, show, below, (style, t));
         });
         let prims = self.ctx.tessellate(std::mem::take(&mut out.shapes), ppp);
         let px = (
@@ -207,8 +215,41 @@ impl Banner {
     }
 }
 
+/// How far from 0 to 1 a step of the arrival is at `t`.
+fn step(t: f32, from: f32, len: f32) -> f32 {
+    ((t - from) / len).clamp(0.0, 1.0)
+}
+
+/// Ease out past the end and back.
+fn overshoot(k: f32) -> f32 {
+    let k = k - 1.0;
+    1.0 + k * k * (2.7 * k + 1.7)
+}
+
+/// Bits flying out of `c`, `k` 0 → 1 through their flight.
+fn burst(p: &egui::Painter, c: egui::Pos2, from: f32, n: u32, color: Color32, k: f32) {
+    if k <= 0.0 || k >= 1.0 {
+        return;
+    }
+    let fade = 1.0 - k * k;
+    for i in 0..n {
+        let s = i as f32;
+        let a = (s / n as f32 + (s * 0.618).fract() * 0.06) * std::f32::consts::TAU;
+        let far = 18.0 + 22.0 * (s * 0.37).fract();
+        let dir = vec2(a.cos(), a.sin());
+        let at = c + dir * (from + far * ease(k));
+        p.line_segment(
+            [at - dir * 6.0 * (1.0 - k), at],
+            Stroke::new(2.0 * fade, color.gamma_multiply(fade)),
+        );
+        p.circle_filled(at, 1.8 * fade, Color32::WHITE.gamma_multiply(fade));
+    }
+}
+
 /// The banner itself: a dark rounded plate, the icon, the words and the
-/// grade, sliding down as `show` goes 0 → 1.
+/// grade, sliding in as `show` goes 0 → 1; `t` seconds into the show, for
+/// the arrival (the icon pops, the count turns over, the bar fills, a new
+/// grade is stamped) and the shine.
 pub(crate) fn draw(
     ui: &mut egui::Ui,
     card: &Card,
@@ -216,10 +257,11 @@ pub(crate) fn draw(
     (c1, c2): (Color32, Color32),
     show: f32,
     from_below: bool,
-    (style, ph): (crate::config::RarityStyle, f32),
+    (style, t): (crate::config::RarityStyle, f32),
 ) {
     let p = ui.painter();
     let full = ui.max_rect();
+    let ph = crate::shine::phase(t as f64);
     // It comes from the screen edge it stands at.
     let from = if from_below { 24.0 } else { -24.0 };
     let r = Rect::from_min_size(
@@ -228,7 +270,10 @@ pub(crate) fn draw(
     );
     let a = show;
     let round = 20.0;
-    let ir = Rect::from_min_size(r.left_top() + vec2(16.0, 14.0), vec2(62.0, 62.0));
+    let home = Rect::from_min_size(r.left_top() + vec2(16.0, 14.0), vec2(62.0, 62.0));
+    let pop = step(t, 0.15, 0.45);
+    let ir = Rect::from_center_size(home.center(), home.size() * (0.4 + 0.6 * overshoot(pop)));
+    let ia = a * (pop * 3.0).min(1.0);
     let rarity = Rarity::of(card.percent);
     let plate = crate::shine::Plate {
         rect: r,
@@ -259,27 +304,44 @@ pub(crate) fn draw(
     );
     plate.wash(&fx);
     match tex {
-        Some(t) => {
+        Some(tx) => {
             p.image(
-                t,
+                tx,
                 ir,
                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE.gamma_multiply(a),
+                Color32::WHITE.gamma_multiply(ia),
             );
         }
         None => {
-            p.rect_filled(ir, 10.0, Color32::from_white_alpha((20.0 * a) as u8));
+            p.rect_filled(ir, 10.0, Color32::from_white_alpha((20.0 * ia) as u8));
             crate::ui::widgets::icon(
                 p,
                 ir.center(),
-                30.0,
+                ir.width() * 0.48,
                 crate::ui::widgets::Icon::Trophy,
-                Color32::from_gray(200).gamma_multiply(a),
+                Color32::from_gray(200).gamma_multiply(ia),
             );
         }
     }
     plate.over(&fx);
-    let tx = ir.right() + 16.0;
+    let flash = if rarity == Rarity::Common {
+        c1
+    } else {
+        rarity.color(ph)
+    };
+    // The icon lands: a ring runs off it, with bits (more for the rarer).
+    let k = step(t, 0.5, 0.65);
+    if k > 0.0 && k < 1.0 {
+        p.rect_stroke(
+            home.expand(13.0 * ease(k)),
+            10.0 + 10.0 * k,
+            Stroke::new(3.0 * (1.0 - k), flash.gamma_multiply(a * (1.0 - k))),
+            egui::StrokeKind::Middle,
+        );
+        let n = [7, 12, 18, 26][rarity as usize];
+        burst(&fx, home.center(), 30.0, n, flash, k);
+    }
+    let tx = home.right() + 16.0;
     let right = r.right() - 84.0;
     let head = match card.new_tier.as_deref().and_then(tier_of) {
         Some(t) => format!(
@@ -293,59 +355,109 @@ pub(crate) fn draw(
         }
         None => format!("{} · {}", crate::i18n::tr(rarity.key()), card.game),
     };
-    let head_color = if rarity == Rarity::Common {
-        c1
-    } else {
-        rarity.color(ph)
-    };
-    let clip = |s: &str, size: f32, color: Color32| {
+    // The lines come in one after another.
+    let line = |s: &str, size: f32, color: Color32, y: f32, at: f32| {
+        let k = step(t, at, 0.35);
         let mut job = egui::text::LayoutJob::simple_singleline(
             s.to_string(),
             FontId::proportional(size),
-            color,
+            color.gamma_multiply(a * k),
         );
         job.wrap.max_width = right - tx;
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
-        p.fonts_mut(|f| f.layout_job(job))
+        let g = p.fonts_mut(|f| f.layout_job(job));
+        p.galley(
+            pos2(tx + 16.0 * (1.0 - ease(k)), r.top() + y),
+            g,
+            Color32::WHITE,
+        );
     };
-    let g = clip(&head, 13.0, head_color.gamma_multiply(a));
-    p.galley(pos2(tx, r.top() + 14.0), g, Color32::WHITE);
-    let g = clip(&card.name, 19.0, Color32::WHITE.gamma_multiply(a));
-    p.galley(pos2(tx, r.top() + 33.0), g, Color32::WHITE);
+    line(&head, 13.0, flash, 14.0, 0.2);
+    line(&card.name, 19.0, Color32::WHITE, 33.0, 0.3);
     if !card.desc.is_empty() {
-        let g = clip(&card.desc, 14.0, Color32::from_gray(185).gamma_multiply(a));
-        p.galley(pos2(tx, r.top() + 60.0), g, Color32::WHITE);
+        line(&card.desc, 14.0, Color32::from_gray(185), 60.0, 0.4);
     }
-    // The grade and the tally at the right.
-    let t = Tally {
+    // The grade and the tally at the right: as they were, then as they
+    // are with this one.
+    let now = Tally {
         got: card.got,
         total: card.total,
     };
+    let before = Tally {
+        got: card.got.saturating_sub(1),
+        total: card.total,
+    };
     let mc = pos2(r.right() - 44.0, r.top() + 36.0);
-    match t.tier() {
-        Some(tier) => crate::trophy::mark(p, mc, 40.0, tier, a),
-        None => crate::trophy::mark(p, mc, 40.0, Tier::Bronze, 0.3 * a),
+    let stamp = step(t, 1.15, 0.4);
+    let new_tier = card.new_tier.is_some();
+    let shown = if new_tier && stamp <= 0.0 {
+        before.tier()
+    } else {
+        now.tier()
+    };
+    // A new grade drops onto its place; else the mark only gives a hop.
+    let size = if new_tier && stamp > 0.0 {
+        40.0 * (1.0 + 0.9 * (1.0 - overshoot(stamp)))
+    } else {
+        40.0 * (1.0 + 0.15 * (stamp * std::f32::consts::PI).sin())
+    };
+    let ma = a * step(t, 0.3, 0.35);
+    match shown {
+        Some(tier) => crate::trophy::mark(p, mc, size, tier, ma),
+        None => crate::trophy::mark(p, mc, size, Tier::Bronze, 0.3 * ma),
+    }
+    if new_tier && let Some(tier) = now.tier() {
+        burst(&fx, mc, 16.0, 16, tier.colors().0, step(t, 1.45, 0.7));
     }
     if card.total > 0 {
-        p.text(
-            pos2(mc.x, r.top() + 66.0),
-            Align2::CENTER_TOP,
-            format!("{} / {}", card.got, card.total),
-            FontId::proportional(13.0),
-            Color32::from_gray(200).gamma_multiply(a),
-        );
+        let fill = ease(step(t, 0.8, 0.9));
+        // The count turns over: the old number goes up, the new comes.
+        let turn = ease(step(t, 1.0, 0.4));
+        let font = FontId::proportional(13.0);
+        let gray = Color32::from_gray(200);
+        let galley = |s: String, color: Color32| p.layout_no_wrap(s, font.clone(), color);
+        let new_n = galley(card.got.to_string(), gray);
+        let rest = galley(format!(" / {}", card.total), gray);
+        let top = r.top() + 66.0;
+        let left = mc.x - (new_n.size().x + rest.size().x) / 2.0;
+        let nw = new_n.size().x;
+        let clip = p.with_clip_rect(Rect::from_min_size(
+            pos2(left - 8.0, top),
+            vec2(nw + 9.0, new_n.size().y),
+        ));
+        let put = |n: u32, dy: f32, alpha: f32| {
+            let color = if turn > 0.0 && turn < 1.0 {
+                Color32::WHITE
+            } else {
+                gray
+            };
+            let g = galley(n.to_string(), color.gamma_multiply(a * alpha));
+            clip.galley(pos2(left + nw - g.size().x, top + dy), g, Color32::WHITE);
+        };
+        if turn < 1.0 {
+            put(before.got, -15.0 * turn, 1.0 - turn);
+        }
+        if turn > 0.0 {
+            put(card.got, 15.0 * (1.0 - turn), turn);
+        }
+        let rest = galley(format!(" / {}", card.total), gray.gamma_multiply(a));
+        p.galley(pos2(left + nw, top), rest, Color32::WHITE);
         let bar = Rect::from_min_size(
             pos2(r.left() + round, r.bottom() - 15.0),
             vec2(r.width() - 2.0 * round, 3.0),
         );
-        crate::ui::widgets::bar(
-            p,
-            bar,
-            t.share(),
-            c1.gamma_multiply(a),
-            c2.gamma_multiply(a),
-        );
+        let share = before.share() + (now.share() - before.share()) * fill;
+        crate::ui::widgets::bar(p, bar, share, c1.gamma_multiply(a), c2.gamma_multiply(a));
+        // A light at the head of the bar while it grows, dying after.
+        let glow = step(t, 0.75, 0.15) * (1.0 - step(t, 1.7, 0.45));
+        if glow > 0.0 {
+            let at = pos2(bar.left() + bar.width() * share, bar.center().y);
+            for (rad, al) in [(8.0, 0.12), (5.0, 0.25), (2.5, 0.9)] {
+                p.circle_filled(at, rad, c2.gamma_multiply(a * al * glow));
+            }
+            p.circle_filled(at, 1.5, Color32::WHITE.gamma_multiply(a * glow));
+        }
     }
 }
 
@@ -702,6 +814,8 @@ pub fn run(card: Card) -> i32 {
         accent,
         drawn: -1.0,
         drawn_at: Instant::now(),
+        drawn_t: 0.0,
+        volume: cfg.ach_volume,
         style: cfg.rarity_style,
     };
     let Ok(mut event_loop) = EventLoop::<Banner>::try_new() else {

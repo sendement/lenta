@@ -75,6 +75,36 @@ light running round. The tab's header moves in the grade's metal: waves, a
 metal glint or an aurora (default). Both are chosen in Settings →
 Achievements.
 
+The moment of getting one is played out on the banner — the icon pops up,
+the count turns over, the bar fills, a new grade is stamped on — with a
+bell tune that grows with the rarity (made by Lenta itself; its volume, or
+silence, is in Settings → Achievements; **Show** there goes through the
+rarities, one each press). After a game that earned something, Lenta shows
+the session's summary: time played, what was earned (the rarest first) and
+how far the grade moved; it can be turned off.
+
+**Awards** in the side panel is the hall of them all: platinum, gold, silver
+and bronze counted, the games by how far they are, and the rarest
+achievements you have across every game.
+
+**Events** keeps what happened. The **diary** lists every session Lenta saw:
+when, how long, what was earned in it and the grade it reached. **Figures**
+sum a day, a week, a month or all time: hours, sessions, achievements,
+grades, the time by day and by game. **News** are the developers' own
+announcements and patch notes from Steam for the games played lately (in
+your language where they wrote one), read inside Lenta or opened in the
+browser. Sessions are counted while Lenta is running and kept in
+`~/.local/share/lenta/journal.json`; they are also where the play time of
+Lenta's own games comes from.
+
+Short sessions (under an hour) of a game less than an hour apart are shown
+as one entry, with each one's span and everything earned in them; the
+figures still count every launch.
+
+A game's page has its own **Events** tab: its sessions, with the
+achievements earned in each, and its news in one feed; X shows everything,
+only sessions, news or updates.
+
 ### Steam account and client (optional)
 
 - **Collections** from the Steam client's own files show as library

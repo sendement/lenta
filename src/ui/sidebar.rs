@@ -13,6 +13,8 @@ fn icon_of(p: Page) -> Icon {
     match p {
         Page::Home => Icon::Home,
         Page::Library => Icon::Library,
+        Page::Trophies => Icon::Trophy,
+        Page::Events => Icon::Clock,
         Page::System => Icon::System,
         Page::Proton => Icon::Proton,
         Page::Sounds => Icon::Sound,
@@ -83,9 +85,12 @@ impl App {
                 Color32::WHITE.gamma_multiply(alpha),
             );
         }
-        let row_h = 58.0;
         let top = rect.top() + 100.0;
         let pages = self.pages();
+        // Rows shrink when the window is too low for them all (power and
+        // About under the rest).
+        let room = rect.bottom() - bottom - 16.0 - top;
+        let row_h = (room / (pages.len() as f32 + 1.0) - 6.0).clamp(36.0, 58.0);
         // Power at the very bottom, About over it.
         let low = |k: f32| rect.bottom() - bottom - 16.0 - row_h * k - 6.0 * (k - 1.0);
         {

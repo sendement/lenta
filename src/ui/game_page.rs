@@ -39,7 +39,12 @@ impl App {
 
     /// The tabs this game has: compatibility only for Steam's.
     pub fn tabs_of(&self, g: &Game) -> Vec<Tab> {
-        let mut v = vec![Tab::Overview, Tab::Achievements, Tab::Screenshots];
+        let mut v = vec![
+            Tab::Overview,
+            Tab::Achievements,
+            Tab::Screenshots,
+            Tab::Events,
+        ];
         if g.compat_id.is_some() && !self.steam.tools.is_empty() {
             v.push(Tab::Compat);
         }
@@ -171,6 +176,10 @@ impl App {
             _ => 0,
         };
         let ver_start = self.versions.start_row();
+        let event_rows = match self.game.as_ref() {
+            Some(v) if v.tab == Tab::Events => self.game_feed(&g).len(),
+            _ => 0,
+        };
         let Some(v) = self.game.as_mut() else { return };
         // A screenshot shown big.
         if let Some(i) = v.shot {
@@ -195,6 +204,20 @@ impl App {
                 Action::Down => v.tool_sel = (v.tool_sel + 1).min(ach_rows.saturating_sub(1)),
                 Action::Back => v.focus = tab_i + 1,
                 Action::Accept => v.reveal = true,
+                _ => {}
+            }
+            return;
+        }
+        // Events: entry by entry; X changes what's shown.
+        if inside && v.tab == Tab::Events {
+            let sel = v.tool_sel.min(event_rows.saturating_sub(1));
+            match a {
+                Action::Up if sel == 0 => v.focus = tab_i + 1,
+                Action::Up => v.tool_sel = sel - 1,
+                Action::Down => v.tool_sel = (sel + 1).min(event_rows.saturating_sub(1)),
+                Action::Back => v.focus = tab_i + 1,
+                Action::Select => self.next_game_filter(),
+                Action::Accept => self.game_event_open(&g, sel),
                 _ => {}
             }
             return;
@@ -359,6 +382,10 @@ impl App {
                     v.focus = INSIDE;
                     v.tool_sel = 0;
                 }
+                Tab::Events if event_rows > 0 => {
+                    v.focus = INSIDE;
+                    v.tool_sel = 0;
+                }
                 _ => {
                     v.folded |= v.overflow;
                     v.scroll = (v.scroll + 160.0).min(v.max_scroll);
@@ -379,6 +406,7 @@ impl App {
                 } else if matches!(v.tab, Tab::Module(_) | Tab::Launch)
                     || (v.tab == Tab::Achievements && ach_rows > 0)
                     || (v.tab == Tab::Art && art_rows > 0)
+                    || (v.tab == Tab::Events && event_rows > 0)
                 {
                     v.focus = INSIDE;
                     v.tool_sel = 0;
@@ -706,9 +734,10 @@ impl App {
             let k = g.key.clone();
             self.play(&k);
         }
-        let mut tx = play_r.right() + 28.0;
-        for (i, t) in self.tabs_of(&g).iter().enumerate() {
-            let label = match t {
+        let tabs = self.tabs_of(&g);
+        let labels: Vec<String> = tabs
+            .iter()
+            .map(|t| match t {
                 Tab::Compat => tr("compat").to_string(),
                 Tab::Versions => tr("versions").to_string(),
                 Tab::Art => tr("art_tab").to_string(),
@@ -718,17 +747,43 @@ impl App {
                     None => tr("achievements").to_string(),
                 },
                 Tab::Screenshots => tr("screenshots").to_string(),
+                Tab::Events => tr("events").to_string(),
                 Tab::Launch => tr("launch_tab").to_string(),
                 Tab::Module(i) => match self.mod_group(&g) {
                     Some(group) => format!("{} · {}", tr("mod_group"), group.len()),
                     None => self.mod_tab_label(*i),
                 },
-            };
-            let galley = p.layout_no_wrap(label, FontId::proportional(19.0), Color32::WHITE);
+            })
+            .collect();
+        let galleys: Vec<_> = labels
+            .into_iter()
+            .map(|l| p.layout_no_wrap(l, FontId::proportional(19.0), Color32::WHITE))
+            .collect();
+        // When they don't all fit, the row moves to keep the open one in
+        // sight, with a bit of its neighbours.
+        let row = Rect::from_min_max(
+            pos2(play_r.right() + 20.0, row_y),
+            pos2(rect.right() - 8.0, row_y + 64.0),
+        );
+        let first = play_r.right() + 28.0;
+        let at = tabs.iter().position(|t| *t == tab).unwrap_or(0);
+        let width = |i: usize| galleys[i].size().x + 36.0;
+        let left: f32 = (0..at).map(|i| width(i) + 12.0).sum();
+        let all: f32 = (0..tabs.len()).map(|i| width(i) + 12.0).sum::<f32>() - 12.0;
+        let room = row.right() - first;
+        let over = (all - room).max(0.0);
+        let want = (left + width(at) / 2.0 - room / 2.0).clamp(0.0, over);
+        let off = ui
+            .ctx()
+            .animate_value_with_time(ui.id().with("tab_row"), want, 0.2);
+        let tp = p.with_clip_rect(row);
+        let mut tx = first - off;
+        for (i, (t, galley)) in tabs.iter().zip(galleys).enumerate() {
             let r = Rect::from_min_size(pos2(tx, row_y + 6.0), galley.size() + vec2(36.0, 22.0));
-            let resp = ui.interact(r, ui.id().with(("tab", i)), Sense::click());
+            let seen = r.intersect(row);
+            let resp = ui.interact(seen, ui.id().with(("tab", i)), Sense::click());
             let on = tab == *t;
-            p.rect_filled(
+            tp.rect_filled(
                 r,
                 r.height() / 2.0,
                 if on {
@@ -740,14 +795,14 @@ impl App {
                 },
             );
             if focus == i + 1 {
-                p.rect_stroke(
+                tp.rect_stroke(
                     r,
                     r.height() / 2.0,
                     Stroke::new(2.5, c1),
                     StrokeKind::Inside,
                 );
             }
-            p.galley(
+            tp.galley(
                 r.min + vec2(18.0, 11.0),
                 galley,
                 Color32::from_gray(if on { 255 } else { 200 }),
@@ -795,6 +850,7 @@ impl App {
             Tab::Overview => self.draw_overview(ui, body, &g, eased),
             Tab::Achievements => self.draw_achievements(ui, body, &g, eased),
             Tab::Screenshots => self.draw_shots(ui, body, &g, eased),
+            Tab::Events => self.draw_game_events(ui, body, &g, eased),
             Tab::Compat => self.draw_compat(ui, body, &g, eased),
             Tab::Versions => {
                 let (focus, sel) = self

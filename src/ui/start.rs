@@ -441,10 +441,32 @@ impl App {
             }
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
+        self.sessions_ended();
+        self.recap_next(now.is_empty());
         self.was_running = now;
         if self.launching.is_some() {
             self.ctx
                 .request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+
+    /// Sessions the journal closed: the game's grade, page and time as
+    /// they are now, and a window for what was earned.
+    fn sessions_ended(&mut self) {
+        let over: Vec<crate::journal::Session> = self
+            .ended
+            .lock()
+            .map(|mut e| e.drain(..).collect())
+            .unwrap_or_default();
+        for s in over {
+            self.store.forget_achievements_of(&s.key);
+            if let Some(g) = self.games.iter().find(|g| g.key == s.key).cloned() {
+                self.store.recount(&g);
+            }
+            self.own_playtime();
+            if self.cfg.ach_recap && !s.got.is_empty() {
+                self.recaps.waiting.push_back(s);
+            }
         }
     }
 }

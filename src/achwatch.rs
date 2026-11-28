@@ -126,6 +126,9 @@ fn tell(it: &Item, ids: &[String], all_now: &HashSet<String>) {
     let got_now = all_now.iter().filter(|i| known(i)).count() as u32;
     let fresh_known = ids.iter().filter(|i| known(i)).count() as u32;
     let mut got = got_now.saturating_sub(fresh_known);
+    // Without the banner (which sounds as it appears), one tune for the
+    // lot: the rarest's.
+    let mut quiet: Option<(crate::shine::Rarity, bool)> = None;
     for id in ids.iter().take(5) {
         let a = list.iter().find(|a| a.id.eq_ignore_ascii_case(id));
         let before = crate::trophy::Tally { got, total }.tier();
@@ -152,14 +155,26 @@ fn tell(it: &Item, ids: &[String], all_now: &HashSet<String>) {
             continue;
         }
         notify(it, &name, &desc, icon.as_deref());
+        let rarity = crate::shine::Rarity::of(card.percent);
+        let platinum = after == Some(crate::trophy::Tier::Platinum) && card.new_tier.is_some();
+        let (r, p) = quiet.unwrap_or_default();
+        quiet = Some((r.max(rarity), p || platinum));
+    }
+    if let Some((r, p)) = quiet {
+        let volume = cfg.ach_volume;
+        std::thread::spawn(move || crate::fanfare::play(r, p, volume));
     }
 }
 
-/// A sample banner, as the settings have it now.
+/// A sample banner, as the settings have it now: each time the next
+/// rarity, from the rarest down.
 pub fn preview() {
     if std::env::var_os("LENTA_DRY_RUN").is_some() {
         return;
     }
+    static TURN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let percent = [0.6, 3.0, 12.0, 45.0][turn % 4];
     let card = crate::banner::Card {
         game: "Lenta".into(),
         name: crate::i18n::tr("banner_sample").into(),
@@ -167,8 +182,7 @@ pub fn preview() {
         got: 30,
         total: 40,
         new_tier: None,
-        // The rarest, to show the effects.
-        percent: Some(0.6),
+        percent: Some(percent),
         ..Default::default()
     };
     std::thread::spawn(move || {
@@ -180,6 +194,8 @@ pub fn preview() {
                 files: Vec::new(),
             };
             notify(&it, &card.name, &card.desc, None);
+            let volume = crate::config::Config::load().ach_volume;
+            crate::fanfare::play(crate::shine::Rarity::of(card.percent), false, volume);
         }
     });
 }
