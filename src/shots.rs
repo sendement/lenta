@@ -1890,3 +1890,56 @@ fn many_tabs() {
         snap(&mut h, &dir, "many-tabs-last");
     }
 }
+
+#[test]
+#[ignore]
+fn festive() {
+    use crate::config::Festive as F;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    for (size, tag) in [([1600.0, 900.0], ""), ([1280.0, 720.0], "-720")] {
+        let mut h = harness(size);
+        for _ in 0..200 {
+            h.step();
+            if !h.state().scanning {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        for (f, name) in [
+            (F::NewYear, "newyear"),
+            (F::Halloween, "halloween"),
+            (F::Valentine, "valentine"),
+            (F::WomensDay, "womensday"),
+            (F::Easter, "easter"),
+            (F::Cosmonautics, "space"),
+        ] {
+            h.state_mut().cfg.festive = f;
+            snap(&mut h, &dir, &format!("festive-{name}{tag}"));
+        }
+        if tag.is_empty() {
+            // A vertical ribbon: the scene over it, the text beside.
+            h.state_mut().cfg.orientation = Orientation::Vertical;
+            for (f, name) in [(F::NewYear, "newyear"), (F::Halloween, "halloween")] {
+                h.state_mut().cfg.festive = f;
+                snap(&mut h, &dir, &format!("festive-{name}-vertical"));
+            }
+            h.state_mut().cfg.orientation = Orientation::Horizontal;
+            // Buttons dressed up: a game's page.
+            let key = h.state().games.first().map(|g| g.key.clone());
+            if let Some(k) = key {
+                h.state_mut().open_game(k);
+                for (f, name) in [
+                    (F::NewYear, "newyear"),
+                    (F::Halloween, "halloween"),
+                    (F::Valentine, "valentine"),
+                    (F::WomensDay, "womensday"),
+                    (F::Easter, "easter"),
+                    (F::Cosmonautics, "space"),
+                ] {
+                    h.state_mut().cfg.festive = f;
+                    snap(&mut h, &dir, &format!("festive-{name}-game"));
+                }
+            }
+        }
+    }
+}

@@ -146,6 +146,7 @@ impl App {
                     14.0,
                     Color32::from_white_alpha(if self.side_focus { 18 } else { 26 }),
                 );
+                crate::ui::festive::adorn(&p, r);
             }
             if focused {
                 p.rect_stroke(

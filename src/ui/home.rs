@@ -165,6 +165,16 @@ impl App {
                 c2.gamma_multiply(0.12),
             );
         }
+        if let Some(h) = super::festive::active(&self.cfg) {
+            use super::festive::{Layer, draw};
+            let t = ui.input(|i| i.time);
+            draw(&p, full, h, t, self.cfg.festive_fx, Layer::Back, None);
+            // Home puts its scene over the ribbon itself; a game's page is
+            // all text and keeps only the rest.
+            if !self.home_scene() && self.game.is_none() {
+                draw(&p, full, h, t, self.cfg.festive_fx, Layer::Scene, None);
+            }
+        }
     }
 
     fn background_art(&mut self) -> Option<(Art, Kind)> {
@@ -332,13 +342,87 @@ impl App {
         if out.scroll == 0.0 {
             self.home.wheel *= 0.9;
         }
+        if let Some(h) = super::festive::active(&self.cfg) {
+            // Over the ribbon, under the text.
+            let t = ui.input(|i| i.time);
+            let ribbon = (!horizontal).then_some(band.left());
+            let full = ui.ctx().content_rect();
+            super::festive::draw(
+                &ui.painter().with_clip_rect(full),
+                full,
+                h,
+                t,
+                self.cfg.festive_fx,
+                super::festive::Layer::Scene,
+                ribbon,
+            );
+        }
         self.draw_info(ui, info, horizontal);
+    }
+
+    /// Home draws the holiday's scene itself.
+    pub(crate) fn home_scene(&self) -> bool {
+        self.game.is_none() && self.page == crate::app::Page::Home && !self.games.is_empty()
+    }
+
+    /// A soft dark bed under text, for light art behind: solid inside
+    /// `r`, fading out over `feather` straight off each side and round the
+    /// corners (no seams where the fades meet).
+    pub(crate) fn text_bed(p: &egui::Painter, r: Rect, feather: f32, alpha: u8) {
+        let solid = Color32::from_black_alpha(alpha);
+        let clear = Color32::TRANSPARENT;
+        let mut m = Mesh::default();
+        let quad = |m: &mut Mesh, a: Pos2, b: Pos2, c: Pos2, d: Pos2, ca: Color32, cd: Color32| {
+            // a, b solid side; c, d faded (c beside b, d beside a).
+            let i = m.vertices.len() as u32;
+            m.colored_vertex(a, ca);
+            m.colored_vertex(b, ca);
+            m.colored_vertex(c, cd);
+            m.colored_vertex(d, cd);
+            m.add_triangle(i, i + 1, i + 2);
+            m.add_triangle(i, i + 2, i + 3);
+        };
+        quad(&mut m, r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), solid, solid);
+        let f = feather;
+        quad(&mut m, r.left_top(), r.right_top(), r.right_top() - vec2(0.0, f), r.left_top() - vec2(0.0, f), solid, clear);
+        quad(&mut m, r.left_bottom(), r.right_bottom(), r.right_bottom() + vec2(0.0, f), r.left_bottom() + vec2(0.0, f), solid, clear);
+        quad(&mut m, r.left_top(), r.left_bottom(), r.left_bottom() - vec2(f, 0.0), r.left_top() - vec2(f, 0.0), solid, clear);
+        quad(&mut m, r.right_top(), r.right_bottom(), r.right_bottom() + vec2(f, 0.0), r.right_top() + vec2(f, 0.0), solid, clear);
+        // Round corners: fans from each corner.
+        let n = 10;
+        for (c, a0) in [
+            (r.right_bottom(), 0.0f32),
+            (r.left_bottom(), 0.5),
+            (r.left_top(), 1.0),
+            (r.right_top(), 1.5),
+        ] {
+            let i = m.vertices.len() as u32;
+            m.colored_vertex(c, solid);
+            for k in 0..=n {
+                let a = (a0 + 0.5 * k as f32 / n as f32) * std::f32::consts::PI;
+                m.colored_vertex(c + vec2(a.cos(), a.sin()) * f, clear);
+            }
+            for k in 0..n {
+                m.add_triangle(i, i + 1 + k, i + 2 + k);
+            }
+        }
+        p.add(m);
     }
 
     fn draw_info(&mut self, ui: &mut Ui, rect: Rect, horizontal: bool) {
         let Some(g) = self.selected_game().cloned() else {
             return;
         };
+        // The bed first, under all of it.
+        let bed = Rect::from_min_max(
+            pos2(rect.left() - 12.0, rect.top() - 6.0),
+            pos2(
+                // Beside a vertical ribbon the meta line runs the whole width.
+                if horizontal { rect.left() + rect.width().min(840.0) } else { rect.right() + 12.0 },
+                if horizontal { rect.bottom() } else { rect.bottom() - rect.height() * 0.35 },
+            ),
+        );
+        Self::text_bed(&ui.painter().with_clip_rect(ui.ctx().content_rect()), bed, 70.0, 130);
         let p = ui.painter_at(rect.expand(8.0));
         let (c1, c2) = self.accent;
         let mut y = rect.top();

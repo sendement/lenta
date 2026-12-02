@@ -8,6 +8,14 @@ A gamepad-first game launcher for Linux, written in Rust with egui.
   middle or all one way), rounding, reflection and glow are all settings, with
   a live preview. The accent is your own colour, a gradient, or taken from the
   selected card's art. The selected game's art fills the background.
+- **Holiday decorations** — around New Year, Valentine's Day, Women's Day
+  (8 March), Cosmonautics Day, Easter (both dates) and Halloween the launcher
+  dresses up on its own: a garland, bunting or a cobweb along the top, a scene
+  along the bottom (fir trees, a snowman and presents; pumpkin lanterns and a
+  witch's hat; tulips and mimosa; painted eggs; a ringed planet and a rocket),
+  falling snow, leaves, petals or rising hearts, and the holiday's colours as
+  the accent. All drawn in code. Keep one on, turn them off, or make them
+  still in the settings.
 - **Game page** — Play, the Steam store description and details (developer,
   publisher, genres, release date, Metacritic), achievements with unlock
   dates, screenshots, play time and last launch.

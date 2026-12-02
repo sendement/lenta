@@ -784,6 +784,14 @@ impl App {
 
     /// The accent wanted now: set colours, or the selected card's.
     fn target_accent(&mut self) -> (Color32, Color32) {
+        if self.cfg.festive_colors
+            && let Some(c) = crate::ui::festive::active(&self.cfg).and_then(crate::ui::festive::colors)
+        {
+            return match self.cfg.accent_mode {
+                AccentMode::Custom | AccentMode::Card => (c.0, c.0),
+                _ => c,
+            };
+        }
         let own = (
             Color32::from_rgb(self.cfg.color1[0], self.cfg.color1[1], self.cfg.color1[2]),
             Color32::from_rgb(self.cfg.color2[0], self.cfg.color2[1], self.cfg.color2[2]),
@@ -1601,10 +1609,18 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
+        let festive = crate::ui::festive::active(&self.cfg);
+        crate::ui::festive::set_now(festive);
+        let fx_time = ui.input(|i| i.time);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::from_rgb(10, 11, 16)))
             .show(ui, |ui| {
                 let full = ui.max_rect();
+                let festive_layer = |ui: &Ui, l: crate::ui::festive::Layer, fx: u32| {
+                    if let Some(h) = festive {
+                        crate::ui::festive::draw(ui.painter(), full, h, fx_time, fx, l, None);
+                    }
+                };
                 self.draw_background(ui, full);
                 let hints_h = 52.0;
                 if self.game.is_some() {
@@ -1638,6 +1654,8 @@ impl eframe::App for App {
                         Page::Modules => self.draw_modules(ui, body),
                     }
                 }
+                // What hangs along the top, over the page.
+                festive_layer(ui, crate::ui::festive::Layer::Top, self.cfg.festive_fx);
                 let hints =
                     Rect::from_min_max(egui::pos2(full.left(), full.bottom() - hints_h), full.max);
                 let p = ui.painter();
@@ -1665,6 +1683,8 @@ impl eframe::App for App {
                         hints_h,
                     );
                 }
+                // Snow, hearts, bats, a rocket: over it all but the dialogs.
+                festive_layer(ui, crate::ui::festive::Layer::Fly, self.cfg.festive_fx);
                 if self.login.is_some() {
                     self.draw_login(ui, full);
                 }
@@ -1717,6 +1737,12 @@ impl eframe::App for App {
         }
         if self.animating() {
             ctx.request_repaint();
+        } else if focused
+            && self.cfg.festive_fx > 0
+            && crate::ui::festive::active(&self.cfg).is_some()
+        {
+            // Snow falls, lights blink.
+            ctx.request_repaint_after(Duration::from_millis(33));
         } else if focused && self.cfg.glow > 0.0 && self.game.is_none() {
             // The selected card's glow breathes; never while a game is up.
             ctx.request_repaint_after(Duration::from_millis(33));

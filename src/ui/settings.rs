@@ -40,6 +40,9 @@ pub enum S {
     BgHero,
     BgDim,
     BgTint,
+    Festive,
+    FestiveFx,
+    FestiveColors,
     Steam,
     Heroic,
     Lutris,
@@ -104,6 +107,9 @@ const ROWS: &[Row] = &[
     Row::Item(S::BgHero),
     Row::Item(S::BgDim),
     Row::Item(S::BgTint),
+    Row::Item(S::Festive),
+    Row::Item(S::FestiveFx),
+    Row::Item(S::FestiveColors),
     Row::Head("s_general"),
     Row::Item(S::Lang),
     Row::Item(S::Fullscreen),
@@ -179,6 +185,7 @@ fn kind(s: S) -> Kind {
         | S::Titles
         | S::BgHero
         | S::BgTint
+        | S::FestiveColors
         | S::Steam
         | S::Heroic
         | S::Lutris
@@ -234,6 +241,9 @@ fn label(s: S) -> &'static str {
         S::BgHero => "bg_hero",
         S::BgDim => "bg_dim",
         S::BgTint => "bg_tint",
+        S::Festive => "festive",
+        S::FestiveFx => "festive_fx",
+        S::FestiveColors => "festive_colors",
         S::Steam => "src_steam",
         S::Heroic => "src_heroic",
         S::Lutris => "src_lutris",
@@ -292,6 +302,7 @@ fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
         S::Titles => &mut c.titles,
         S::BgHero => &mut c.bg_hero,
         S::BgTint => &mut c.bg_tint,
+        S::FestiveColors => &mut c.festive_colors,
         S::Steam => &mut c.steam,
         S::Heroic => &mut c.heroic,
         S::Lutris => &mut c.lutris,
@@ -355,6 +366,24 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
         }
         S::BannerSize => c.banner_size = cycle(&[80, 100, 125, 150], c.banner_size, d),
         S::AchVolume => c.ach_volume = cycle(&[0, 30, 60, 100], c.ach_volume, d),
+        S::Festive => {
+            use crate::config::Festive as F;
+            c.festive = cycle(
+                &[
+                    F::Auto,
+                    F::Off,
+                    F::NewYear,
+                    F::Valentine,
+                    F::WomensDay,
+                    F::Cosmonautics,
+                    F::Easter,
+                    F::Halloween,
+                ],
+                c.festive,
+                d,
+            )
+        }
+        S::FestiveFx => c.festive_fx = cycle(&[0, 1, 2], c.festive_fx, d),
         S::RarityStyle => {
             use crate::config::RarityStyle as R;
             c.rarity_style = cycle(&[R::Rim, R::Glow, R::Comet], c.rarity_style, d)
@@ -425,6 +454,19 @@ fn choice_text(c: &Config, s: S) -> &'static str {
                 R::Comet => "fx_comet",
             }
         }
+        S::Festive => {
+            use crate::config::Festive as F;
+            match c.festive {
+                F::Auto => "fe_auto",
+                F::Off => "fe_off",
+                h => crate::ui::festive::name(h),
+            }
+        }
+        S::FestiveFx => match c.festive_fx {
+            0 => "fe_still",
+            2 => "fe_lots",
+            _ => "fe_some",
+        },
         S::GradeStyle => {
             use crate::config::GradeStyle as G;
             match c.grade_style {
@@ -530,6 +572,7 @@ fn relevant(c: &Config, s: S) -> bool {
         S::AchBanner => c.ach_notify,
         S::BannerPos | S::BannerSize | S::BannerTry => c.ach_notify && c.ach_banner,
         S::AchVolume => c.ach_notify,
+        S::FestiveFx | S::FestiveColors => c.festive != crate::config::Festive::Off,
         S::MusicVolume | S::ThemeMusicRibbon => c.theme_music,
         S::SoundPack | S::SoundVolume => c.ui_sounds,
         _ => true,

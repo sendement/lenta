@@ -430,6 +430,16 @@ impl App {
             return;
         };
         let (c1, c2) = self.accent;
+        // A dark bed under the page's text, for light art behind.
+        Self::text_bed(
+            ui.painter(),
+            Rect::from_min_max(
+                pos2(rect.left() + 40.0, rect.top() + 60.0),
+                pos2(rect.right() - 40.0, rect.bottom()),
+            ),
+            90.0,
+            110,
+        );
         let p = ui.painter_at(rect);
         let pad = 56.0;
         let age = self
@@ -688,6 +698,7 @@ impl App {
             Stroke::new(if focus == 0 { 3.0 } else { 0.0 }, Color32::WHITE),
             StrokeKind::Inside,
         );
+        widgets::adorn_button(&p, play_r);
         let ic = pos2(play_r.left() + 40.0, play_r.center().y);
         if running {
             p.rect_filled(

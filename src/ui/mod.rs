@@ -5,6 +5,7 @@ pub mod choose;
 pub mod colledit;
 pub mod confirm;
 pub mod events;
+pub mod festive;
 pub mod game_events;
 pub mod game_page;
 pub mod grid;

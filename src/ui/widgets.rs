@@ -74,6 +74,14 @@ pub fn gradient_pill(p: &Painter, r: Rect, radius: f32, a: Color32, b: Color32) 
         mesh.add_triangle(1 + i, 1 + n + j, 1 + j);
     }
     p.add(mesh);
+    adorn_button(p, r);
+}
+
+/// Buttons (not bars or chips) dress up for a holiday.
+pub fn adorn_button(p: &Painter, r: Rect) {
+    if r.height() >= 30.0 && r.width() >= 60.0 {
+        super::festive::adorn(p, r);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

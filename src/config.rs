@@ -35,6 +35,19 @@ pub enum RarityStyle {
     Comet,
 }
 
+/// Holiday decorations: by the calendar, none, or one kept on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Festive {
+    Auto,
+    Off,
+    NewYear,
+    Valentine,
+    WomensDay,
+    Easter,
+    Cosmonautics,
+    Halloween,
+}
+
 /// The moving background of a game's grade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GradeStyle {
@@ -135,6 +148,11 @@ pub struct Config {
     pub ach_recap: bool,
     pub rarity_style: RarityStyle,
     pub grade_style: GradeStyle,
+    pub festive: Festive,
+    /// How much of a holiday moves: 0 nothing, 1 some, 2 lots.
+    pub festive_fx: u32,
+    /// The holiday's colours as the accent.
+    pub festive_colors: bool,
     /// With a Steam account: the owned games that aren't installed, in
     /// the library.
     pub show_uninstalled: bool,
@@ -217,6 +235,9 @@ impl Default for Config {
             ach_recap: true,
             rarity_style: RarityStyle::Glow,
             grade_style: GradeStyle::Aurora,
+            festive: Festive::Auto,
+            festive_fx: 1,
+            festive_colors: true,
             show_uninstalled: true,
             theme_music: false,
             ui_sounds: true,
