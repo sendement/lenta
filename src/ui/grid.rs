@@ -86,7 +86,7 @@ pub fn nav(g: &mut Grid, n: usize, a: Action) -> bool {
 /// Scroll so the selected tile is in view (eased); the mouse wheel too.
 pub fn scroll(ui: &Ui, g: &mut Grid, lay: &Layout, view: Rect, n: usize, ease: f32) {
     let max = (lay.content_height(n) - view.height() + lay.gap).max(0.0);
-    if ui.rect_contains_pointer(view) {
+    if crate::touch::over(ui, view) {
         let d = ui.input(|i| i.smooth_scroll_delta.y);
         if d != 0.0 {
             g.scroll = (g.scroll - d).clamp(0.0, max);

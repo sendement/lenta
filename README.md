@@ -16,6 +16,13 @@ A gamepad-first game launcher for Linux, written in Rust with egui.
   falling snow, leaves, petals or rising hearts, and the holiday's colours as
   the accent. All drawn in code. Keep one on, turn them off, or make them
   still in the settings.
+- **Scale** — fitted to the screen's real size: bigger on a handheld, a
+  small laptop or a TV, as it is on a monitor. Settings → General fix it by
+  hand (Ctrl + / − / 0 too). The on-screen keyboard can be switched off
+  there, for the system's own one.
+- **Touch** — a finger scrolls every list, with a glide after a flick. Held
+  on a card it opens the game's menu, or (in the library) lifts the card to
+  drop it on a collection.
 - **Game page** — Play, the Steam store description and details (developer,
   publisher, genres, release date, Metacritic), achievements with unlock
   dates, screenshots, play time and last launch.

@@ -38,6 +38,13 @@ pub fn source_colors(s: Source) -> (Color32, Color32) {
 /// A rounded rectangle filled left to right from `a` to `b`, its edge
 /// softened over a pixel.
 pub fn gradient_pill(p: &Painter, r: Rect, radius: f32, a: Color32, b: Color32) {
+    plain_pill(p, r, radius, a, b);
+    adorn_button(p, r);
+}
+
+/// The same undressed: for a button that gets an outline, which goes under
+/// the holiday's decoration (then `adorn_button`).
+pub fn plain_pill(p: &Painter, r: Rect, radius: f32, a: Color32, b: Color32) {
     use std::f32::consts::FRAC_PI_2;
     let rad = radius.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
     let corners = [
@@ -74,7 +81,6 @@ pub fn gradient_pill(p: &Painter, r: Rect, radius: f32, a: Color32, b: Color32) 
         mesh.add_triangle(1 + i, 1 + n + j, 1 + j);
     }
     p.add(mesh);
-    adorn_button(p, r);
 }
 
 /// Buttons (not bars or chips) dress up for a holiday.

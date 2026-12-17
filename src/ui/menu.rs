@@ -24,6 +24,9 @@ pub struct Menu {
     pub sel: usize,
     /// Where the mouse opened it (the pad's opens in the middle).
     pub at: Option<Pos2>,
+    scroll: f32,
+    /// Bring the chosen row into view.
+    follow: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -53,7 +56,13 @@ enum Item {
 
 impl App {
     pub fn open_menu(&mut self, what: MenuFor, at: Option<Pos2>) {
-        self.menu = Some(Menu { what, sel: 0, at });
+        self.menu = Some(Menu {
+            what,
+            sel: 0,
+            at,
+            scroll: 0.0,
+            follow: false,
+        });
     }
 
     fn menu_items(&self) -> Vec<(Item, String, Option<bool>)> {
@@ -66,10 +75,11 @@ impl App {
                     return Vec::new();
                 };
                 let play = g.play_word();
-                let mut v = vec![
-                    (Item::Open, tr("open").to_string(), None),
-                    (Item::Play, play.to_string(), None),
-                ];
+                let mut v = vec![(Item::Play, play.to_string(), None)];
+                // Not on its own page: it is open.
+                if self.game.as_ref().is_none_or(|p| p.key != *key) {
+                    v.insert(0, (Item::Open, tr("open").to_string(), None));
+                }
                 if self
                     .manage
                     .job
@@ -217,6 +227,7 @@ impl App {
         let items = self.menu_items();
         let n = items.len();
         let Some(m) = &mut self.menu else { return };
+        m.follow = true;
         match a {
             Action::Up => m.sel = m.sel.saturating_sub(1),
             Action::Down => m.sel = (m.sel + 1).min(n.saturating_sub(1)),
@@ -262,7 +273,9 @@ impl App {
         } else {
             0.0
         };
-        let h = 18.0 + 34.0 + items.len() as f32 * row_h + label_h + 14.0;
+        let rows_h = items.len() as f32 * row_h + label_h;
+        // A long one scrolls inside the window.
+        let h = (18.0 + 34.0 + rows_h + 14.0).min(area.height() - 24.0);
         let card = match m.at {
             Some(at) => {
                 let r = Rect::from_min_size(at + vec2(4.0, 4.0), vec2(w, h));
@@ -294,8 +307,31 @@ impl App {
         job.wrap.max_rows = 1;
         let tg = p.fonts_mut(|f| f.layout_job(job));
         p.galley(card.min + vec2(20.0, 18.0), tg, Color32::WHITE);
-        let mut y = card.top() + 18.0 + 34.0;
         let sel = m.sel;
+        let view = Rect::from_min_max(
+            pos2(card.left(), card.top() + 18.0 + 34.0),
+            pos2(card.right(), card.bottom() - 14.0),
+        );
+        let mut scroll = m.scroll;
+        if m.follow {
+            let label = if ticks_at.map_or(sel + 1 == items.len(), |t| sel >= t) {
+                label_h
+            } else {
+                0.0
+            };
+            let top = sel as f32 * row_h + label;
+            scroll = scroll.min(top).max(top + row_h - view.height());
+        }
+        if crate::touch::over(&top, card) {
+            scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        scroll = scroll.clamp(0.0, (rows_h - view.height()).max(0.0));
+        if let Some(m) = &mut self.menu {
+            m.scroll = scroll;
+            m.follow = false;
+        }
+        let p = p.with_clip_rect(view.intersect(p.clip_rect()));
+        let mut y = view.top() - scroll;
         let mut act = None;
         for (i, (it, label, tick)) in items.iter().enumerate() {
             if Some(i) == ticks_at || (ticks_at.is_none() && *it == Item::NewColl && label_h > 0.0)
@@ -311,7 +347,7 @@ impl App {
             }
             let r = Rect::from_min_size(pos2(card.left() + 8.0, y), vec2(w - 16.0, row_h - 4.0));
             y += row_h;
-            let resp = top.interact(r, Id::new(("ctx_item", i)), Sense::click());
+            let resp = top.interact(r.intersect(view), Id::new(("ctx_item", i)), Sense::click());
             let on = i == sel;
             if on || resp.hovered() {
                 p.rect_filled(r, 12.0, Color32::from_white_alpha(if on { 30 } else { 16 }));

@@ -308,7 +308,7 @@ impl App {
         } else if sel_top + 62.0 > self.proton.scroll + view.height() {
             self.proton.scroll = sel_top + 62.0 - view.height();
         }
-        if ui.rect_contains_pointer(view) {
+        if crate::touch::over(ui, view) {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
             self.proton.scroll =
                 (self.proton.scroll - d).clamp(0.0, (total - view.height()).max(0.0));

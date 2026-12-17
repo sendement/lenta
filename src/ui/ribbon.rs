@@ -1,6 +1,6 @@
 //! The ribbon of game cards on the home screen.
 
-use egui::{Color32, FontId, Rect, Sense, Ui, Vec2, pos2, vec2};
+use egui::{Pos2, Color32, FontId, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 use super::card::{self, Axis, Fill, Pose};
 use crate::config::{Anchor, Config, Orientation, Shape, TiltMode};
@@ -111,6 +111,8 @@ pub fn title_on(painter: &egui::Painter, images: &mut Images, g: &Game, rect: Re
 pub struct Out {
     /// A card was clicked: its index.
     pub clicked: Option<usize>,
+    /// Right-clicked, or a finger held on it: its menu, opened there.
+    pub menu: Option<(usize, Pos2)>,
     /// Wheel movement over the ribbon (+ towards the next card).
     pub scroll: f32,
     /// Dragged this frame by this many cards (+ towards the next).
@@ -173,7 +175,7 @@ pub fn draw(
     let first_step = along * sel_scale / 2.0 + gap + along * tight / 2.0;
     let step = along * tight + gap;
     // Held and moved: the cards follow the pointer, a card per step.
-    if resp.dragged() {
+    if resp.dragged() && !crate::touch::claimed(ui.ctx()) {
         let d = resp.drag_delta();
         let along_d = if horizontal { d.x } else { d.y };
         out.drag = -along_d * dir / step.max(1.0);
@@ -320,17 +322,32 @@ pub fn draw(
         }
         hits.push((i, bounds));
     }
-    if resp.clicked()
-        && let Some(p) = resp.interact_pointer_pos()
-    {
-        // The topmost card under the pointer (last drawn).
-        out.clicked = hits
-            .iter()
+    // The topmost card under the pointer (last drawn).
+    let under = |p: Pos2| {
+        hits.iter()
             .rev()
             .find(|(_, r)| r.contains(p))
-            .map(|(i, _)| *i);
+            .map(|(i, _)| *i)
+    };
+    if resp.clicked()
+        && !crate::touch::claimed(ui.ctx())
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        out.clicked = under(p);
     }
-    if resp.hovered() {
+    let asked = if resp.secondary_clicked() && !resp.long_touched() {
+        resp.interact_pointer_pos()
+    } else {
+        crate::touch::held(ui).filter(|p| rect.contains(*p))
+    };
+    if let Some(p) = asked
+        && let Some(i) = under(p)
+    {
+        out.menu = Some((i, p));
+        crate::touch::claim(ui.ctx());
+    }
+    // A finger drags the cards themselves.
+    if resp.hovered() && !crate::touch::active(ui.ctx()) {
         let scroll = ui.input(|i| i.smooth_scroll_delta);
         let s = if scroll.y.abs() > scroll.x.abs() {
             -scroll.y

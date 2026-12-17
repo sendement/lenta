@@ -316,6 +316,12 @@ impl App {
             }
             self.side_focus = false;
         }
+        if let Some((i, at)) = out.menu {
+            self.home.sel = i;
+            self.side_focus = false;
+            let k = self.games[i].key.clone();
+            self.open_menu(crate::ui::menu::MenuFor::Game(k), Some(at));
+        }
         let last = (self.games.len() - 1) as f32;
         if out.dragging {
             self.home.dragging = true;

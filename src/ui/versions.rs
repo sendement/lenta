@@ -599,7 +599,7 @@ impl App {
         } else {
             let on = self.versions.ticked.is_some();
             if on {
-                crate::ui::widgets::gradient_pill(
+                crate::ui::widgets::plain_pill(
                     p,
                     r,
                     12.0,
@@ -632,6 +632,9 @@ impl App {
                 Stroke::new(2.5, Color32::WHITE),
                 StrokeKind::Inside,
             );
+        }
+        if self.versions.op.is_none() && self.versions.ticked.is_some() {
+            crate::ui::widgets::adorn_button(p, r);
         }
     }
 

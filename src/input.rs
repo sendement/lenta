@@ -74,6 +74,10 @@ const REPEAT_FAST: Duration = Duration::from_millis(35);
 const ACCEL_AFTER: Duration = Duration::from_millis(1500);
 const STICK_ON: f32 = 0.55;
 const STICK_OFF: f32 = 0.35;
+/// Lower triggers read as axes (LeftZ / RightZ): pressed past this, let go
+/// below the other. Works whether gilrs gives them -1..1 or 0..1.
+const TRIGGER_ON: f32 = 0.5;
+const TRIGGER_OFF: f32 = 0.2;
 /// How long another gamepad must be idle before a different one may take
 /// over. Avoids double input when Steam exposes a virtual pad on top of the
 /// real one.
@@ -98,6 +102,8 @@ struct PadThread {
     wake: Box<dyn Fn() + Send>,
     held: Vec<Held>,
     left: Stick,
+    /// Lower triggers that come as axes, held or not (left, right).
+    triggers: [bool; 2],
     owner: Option<(GamepadId, Instant)>,
     /// The device whose stick moved last, and how many stick moves were logged.
     stick_from: String,
@@ -124,6 +130,7 @@ pub fn spawn_gamepad(tx: Sender<Input>, wake: impl Fn() + Send + 'static) {
                 wake: Box::new(wake),
                 held: Vec::new(),
                 left: Stick::default(),
+                triggers: [false; 2],
                 owner: None,
                 stick_from: String::new(),
                 stick_logged: 0,
@@ -314,6 +321,7 @@ impl PadThread {
                         self.release(a);
                     }
                     self.left = Stick::default();
+                    self.triggers = [false; 2];
                 }
                 self.owner = Some((id, now));
                 true
@@ -337,6 +345,25 @@ impl PadThread {
             | EventType::ButtonReleased(..)
             | EventType::AxisChanged(..) => {}
             _ => return,
+        }
+        // Pads gilrs has no SDL mapping for (InputPlumber's virtual pads,
+        // the ROG Ally's own) give the lower triggers as LeftZ / RightZ
+        // axes, not LeftTrigger2 / RightTrigger2 buttons.
+        if let EventType::AxisChanged(ax @ (Axis::LeftZ | Axis::RightZ), v, _) = ev {
+            let i = usize::from(ax == Axis::RightZ);
+            let on = if self.triggers[i] { v > TRIGGER_OFF } else { v > TRIGGER_ON };
+            // Only a real press may take the pad over, not resting values.
+            if on == self.triggers[i] || !self.owns(id) {
+                return;
+            }
+            self.triggers[i] = on;
+            let a = [Action::LeftTrigger, Action::RightTrigger][i];
+            if on {
+                self.press(a);
+            } else {
+                self.release(a);
+            }
+            return;
         }
         // Small stick noise must not steal ownership from the active pad.
         if let EventType::AxisChanged(_, v, _) = ev

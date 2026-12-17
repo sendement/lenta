@@ -11,6 +11,11 @@ use crate::config::{AccentMode, Anchor, Orientation, Shape, TiltMode};
 use crate::input::Action;
 
 fn harness(size: [f32; 2]) -> Harness<'static, App> {
+    harness_at(size, 0.25)
+}
+
+/// With so many seconds to a frame.
+fn harness_at(size: [f32; 2], dt: f32) -> Harness<'static, App> {
     let cfg = std::env::temp_dir().join(format!("lenta-test-{}", std::process::id()));
     unsafe {
         std::env::set_var("LENTA_CONFIG", cfg.join("config.toml"));
@@ -23,6 +28,7 @@ fn harness(size: [f32; 2]) -> Harness<'static, App> {
     let _ = std::fs::remove_file(cfg.join("config.toml"));
     Harness::builder()
         .with_size(size)
+        .with_step_dt(dt)
         .wgpu()
         .build_eframe(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
@@ -147,8 +153,11 @@ fn shots() {
     if let Some(k) = steam_game {
         h.state_mut().game = None;
         h.state_mut().open_game(k);
-        // Focus walks from Play over the tabs to the last one.
-        for _ in 0..4 {
+        // Focus walks from Play over the tabs to Compatibility.
+        for _ in 0..12 {
+            if h.state().game.as_ref().unwrap().tab == crate::app::Tab::Compat {
+                break;
+            }
             h.state_mut().handle(Action::Right);
         }
         h.state_mut().handle(Action::Down);
@@ -1942,4 +1951,275 @@ fn festive() {
             }
         }
     }
+}
+
+/// The interface scale, the long text, and the field without the launcher's
+/// own keyboard.
+#[test]
+#[ignore]
+fn scale_and_keyboard() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1920.0, 1080.0]);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    // Nothing known of the screen here: the system's scale.
+    assert_eq!(h.state().zoom, 1.0);
+    for pct in [75, 150, 300] {
+        h.state_mut().cfg.ui_scale = pct;
+        h.state_mut().page = crate::app::Page::Home;
+        snap(&mut h, &dir, &format!("scale-{pct}-home"));
+        h.state_mut().page = crate::app::Page::Settings;
+        h.state_mut().set.sel = 25;
+        h.state_mut().set.follow = true;
+        snap(&mut h, &dir, &format!("scale-{pct}-settings"));
+    }
+    assert!((h.state().zoom - 1920.0 / 1120.0).abs() < 0.05);
+    h.state_mut().cfg.ui_scale = 150;
+    settle(&mut h, 3);
+    let long = "PROTON_ENABLE_WAYLAND=1 ".repeat(20);
+    let got = Rc::new(RefCell::new(String::new()));
+    for on in [true, false] {
+        h.state_mut().cfg.osk = on;
+        let g = got.clone();
+        h.state_mut()
+            .type_text("Параметры".into(), String::new(), move |_, s| {
+                *g.borrow_mut() = s
+            });
+        h.input_mut().events.push(egui::Event::Text(long.clone()));
+        settle(&mut h, 2);
+        if !on {
+            // The pad's letters belong to the other keyboard; its commits
+            // and deletions land here.
+            for a in [Action::Accept, Action::Select, Action::Actions] {
+                h.state_mut().handle(a);
+            }
+            assert!(h.state().osk.is_some());
+            use egui::{Event::Ime, ImeEvent as I};
+            for e in [
+                Ime(I::Commit("%commandx".into())),
+                Ime(I::DeleteSurrounding { before_chars: 1, after_chars: 0 }),
+                Ime(I::Preedit { text: "%".into(), active_range_chars: None }),
+            ] {
+                h.input_mut().events.push(e);
+            }
+            settle(&mut h, 2);
+        }
+        snap(&mut h, &dir, if on { "osk-long" } else { "osk-bare" });
+        h.state_mut().handle(Action::Menu);
+        assert!(h.state().osk.is_none());
+        let want = if on { long.trim().to_string() } else { format!("{long}%command%") };
+        assert_eq!(*got.borrow(), want);
+    }
+}
+
+/// A finger: every list scrolls (and glides), nothing is switched or
+/// dragged on the way; held still it lifts a card or opens its menu.
+#[test]
+#[ignore]
+fn finger() {
+    use crate::app::Tab;
+    use egui::{Event, Pos2, TouchPhase, pos2, vec2};
+    type H = Harness<'static, App>;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness_at([1280.0, 720.0], 1.0 / 60.0);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    // As winit gives it: the touch, and the mouse it is taken for.
+    fn touch(h: &mut H, phase: TouchPhase, at: Pos2) {
+        let mut ev = vec![Event::Touch {
+            device_id: egui::TouchDeviceId(7),
+            id: egui::TouchId(1),
+            phase,
+            pos: at,
+            force: None,
+        }];
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        match phase {
+            TouchPhase::Start => ev.extend([Event::PointerMoved(at), button(true)]),
+            TouchPhase::Move => ev.push(Event::PointerMoved(at)),
+            _ => ev.extend([button(false), Event::PointerGone]),
+        }
+        h.input_mut().events.extend(ev);
+        h.step();
+    }
+    fn swipe(h: &mut H, from: Pos2, to: Pos2) {
+        touch(h, TouchPhase::Start, from);
+        for i in 1..=10 {
+            touch(h, TouchPhase::Move, from + (to - from) * (i as f32 / 10.0));
+        }
+        touch(h, TouchPhase::End, to);
+    }
+    fn hold(h: &mut H, at: Pos2) {
+        touch(h, TouchPhase::Start, at);
+        for _ in 0..33 {
+            h.step();
+        }
+    }
+    let up = |h: &mut H, at: Pos2| swipe(h, at, at - vec2(0.0, 200.0));
+    let steps = |h: &mut H, n: usize| {
+        for _ in 0..n {
+            h.step();
+        }
+    };
+
+    // The library: scrolled, gliding on; nothing dragged or opened.
+    h.state_mut().go(Page::Library);
+    h.state_mut().lib.filter = 0;
+    steps(&mut h, 20);
+    let at = pos2(700.0, 560.0);
+    up(&mut h, at);
+    let s0 = h.state().lib.scroll;
+    assert!(h.state().libv.drag.is_none() && h.state().game.is_none());
+    steps(&mut h, 30);
+    let s1 = h.state().lib.scroll;
+    eprintln!("library: {s0} then {s1}");
+    assert!(s0 > 100.0 || s1 > 0.0, "library still: {s0}");
+    // A pad's move ends the glide.
+    h.state_mut().lib.scroll = 0.0;
+    h.state_mut().lib.sel = 0;
+    h.state_mut().handle(Action::Home);
+    steps(&mut h, 30);
+
+    // Held: lifted; let go there: its menu. Held and moved: dropped.
+    let tile = h.state().libv.tile0.expect("no tile").center();
+    let key = h.state().lib_first_key();
+    hold(&mut h, tile);
+    assert_eq!(h.state().libv.drag.as_deref(), Some(key.as_str()), "not lifted");
+    touch(&mut h, TouchPhase::End, tile);
+    steps(&mut h, 3);
+    assert!(h.state().libv.drag.is_none());
+    assert!(h.state().game.is_none(), "the hold also tapped");
+    assert!(h.state().menu.is_some(), "no menu after a hold");
+    h.state_mut().menu = None;
+    h.step();
+    hold(&mut h, tile);
+    let target = h.state().libv.drop_rows[0].0.center();
+    for i in 1..=8 {
+        touch(&mut h, TouchPhase::Move, tile + (target - tile) * (i as f32 / 8.0));
+    }
+    assert_eq!(h.state().lib.scroll, 0.0, "scrolled while dragging");
+    touch(&mut h, TouchPhase::End, target);
+    steps(&mut h, 3);
+    assert!(h.state().menu.is_none());
+    // Onto "New collection": it asks for the name.
+    assert!(h.state().osk.is_some(), "not dropped");
+    h.state_mut().osk = None;
+
+    // Settings: scrolled over switches without flipping any; a slider only
+    // sideways.
+    h.state_mut().go(Page::Settings);
+    h.state_mut().set.scroll = 0.0;
+    steps(&mut h, 20);
+    let before = h.state().cfg.clone();
+    for x in [300.0, 500.0, 600.0] {
+        up(&mut h, pos2(x, 560.0));
+        steps(&mut h, 60);
+    }
+    assert!(h.state().set.scroll > 300.0, "settings still");
+    assert!(h.state().cfg == before, "a swipe changed a setting");
+    // A button stops the glide.
+    h.state_mut().handle(Action::Home);
+    h.state_mut().set.scroll = 0.0;
+    steps(&mut h, 5);
+    // The Size slider's row, under two headings.
+    let y = 76.0 + 50.0 + 4.0 * 54.0 + 50.0 + 2.0 * 54.0 + 24.0;
+    swipe(&mut h, pos2(520.0, y), pos2(600.0, y));
+    steps(&mut h, 3);
+    assert!(h.state().cfg.card_size != before.card_size, "slider still");
+    assert_eq!(h.state().set.scroll, 0.0);
+    h.state_mut().cfg = before;
+
+    // The other pages.
+    h.state_mut().go(Page::System);
+    steps(&mut h, 20);
+    up(&mut h, at);
+    assert!(h.state().sys.scroll > 50.0, "system still");
+    h.state_mut().go(Page::Proton);
+    for _ in 0..100 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let was = h.state().proton.scroll;
+    up(&mut h, at);
+    eprintln!("proton: {was} -> {}", h.state().proton.scroll);
+
+    // Home: a card held gives its menu, which a finger scrolls when long.
+    h.state_mut().go(Page::Home);
+    steps(&mut h, 60);
+    hold(&mut h, pos2(670.0, 230.0));
+    assert!(h.state().menu.is_some(), "no menu on Home");
+    touch(&mut h, TouchPhase::End, pos2(670.0, 230.0));
+    steps(&mut h, 3);
+    assert!(h.state().menu.is_some() && h.state().game.is_none());
+    h.state_mut().menu = None;
+
+    // A window with a list: the finger's, and the page under it still.
+    let many: Vec<_> = (0..40)
+        .map(|i| crate::ui::choose::Row::new(format!("Row {i}"), ""))
+        .collect();
+    h.state_mut().choose("List", "", many, |_, _| {});
+    steps(&mut h, 5);
+    up(&mut h, at);
+    steps(&mut h, 40);
+    let c = h.state().modals.choose.as_ref().expect("closed by a swipe").scroll;
+    assert!(c > 150.0, "window still: {c}");
+    snap(&mut h, &dir, "finger-window");
+    h.state_mut().modals.choose = None;
+
+    // A game's page: scrolled; Y and the button give the menu, without
+    // "Open".
+    let key = h.state().games[0].key.clone();
+    h.state_mut().open_game(key);
+    settle(&mut h, 25);
+    snap(&mut h, &dir, "game-menu-button");
+    h.state_mut().handle(Action::Actions);
+    assert!(h.state().menu.is_some());
+    snap(&mut h, &dir, "game-menu");
+    h.state_mut().handle(Action::Back);
+    assert!(h.state().menu.is_none() && h.state().game.is_some());
+    let g = h.state().games[0].clone();
+    for t in h.state().tabs_of(&g) {
+        {
+            let v = h.state_mut().game.as_mut().unwrap();
+            v.tab = t;
+            v.focus = 1;
+            v.scroll = 0.0;
+            v.folded = false;
+        }
+        settle(&mut h, 20);
+        let max = h.state().game.as_ref().unwrap().max_scroll;
+        up(&mut h, pos2(700.0, 620.0));
+        steps(&mut h, 5);
+        let v = h.state().game.as_ref().expect("page closed");
+        let tab = if matches!(t, Tab::Module(_)) { "module" } else { "own" };
+        eprintln!("{tab} tab {}: {:.0} of {max:.0}", t.no(), v.scroll);
+        assert!(max < 1.0 || v.scroll > 0.0 || v.max_scroll < 1.0, "tab still");
+        if h.state().menu.is_some() || h.state().modal_open() {
+            panic!("a swipe opened something on tab {}", t.no());
+        }
+    }
+
+    // The side panel's choice: the snow lies over its outline.
+    h.state_mut().game = None;
+    h.state_mut().go(Page::Home);
+    h.state_mut().cfg.festive = crate::config::Festive::NewYear;
+    h.state_mut().handle(Action::View);
+    snap(&mut h, &dir, "side-snow");
 }

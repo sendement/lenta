@@ -172,7 +172,9 @@ pub fn apps() -> Vec<App> {
                 || de.hidden()
                 || de.exec().is_none()
                 || de.type_().is_some_and(|t| t != "Application")
+                // Lenta itself: natively and as a Flatpak.
                 || id.starts_with("lenta")
+                || id.starts_with("io.github.sendement.Lenta")
             {
                 continue;
             }

@@ -351,7 +351,7 @@ impl App {
                 ),
             };
             if *b == Btn::Import && on {
-                crate::ui::widgets::gradient_pill(&p, r, 12.0, c1, c2);
+                crate::ui::widgets::plain_pill(&p, r, 12.0, c1, c2);
             } else {
                 p.rect_filled(
                     r,
@@ -373,6 +373,9 @@ impl App {
                     ),
                     StrokeKind::Inside,
                 );
+            }
+            if *b == Btn::Import && on {
+                crate::ui::widgets::adorn_button(&p, r);
             }
             p.text(
                 r.left_center() + vec2(16.0, 0.0),

@@ -386,7 +386,7 @@ impl App {
                 *s = top + h - view.height();
             }
         }
-        if ui.rect_contains_pointer(view) {
+        if crate::touch::over(ui, view) {
             *s -= ui.input(|i| i.smooth_scroll_delta.y);
         }
         *s = s.clamp(0.0, (total - view.height()).max(0.0));

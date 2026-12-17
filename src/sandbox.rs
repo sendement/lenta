@@ -36,11 +36,16 @@ pub fn fix_env() {
     }
     let mut dirs =
         std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/app/share:/usr/share".into());
+    // Other Flatpak apps' desktop entries and icons (the manifest lets us
+    // read these exports; the rest of ~/.local/share/flatpak stays hidden).
+    let user_exports = home.join(".local/share/flatpak/exports/share");
     for d in [
         "/run/host/usr/local/share",
         "/run/host/usr/share",
         "/run/host/share",
         "/run/host/user-share",
+        &user_exports.to_string_lossy(),
+        "/var/lib/flatpak/exports/share",
     ] {
         if !dirs.split(':').any(|x| x == d) {
             dirs.push(':');

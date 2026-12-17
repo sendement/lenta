@@ -487,17 +487,22 @@ impl App {
             pos2(left, y),
             pos2(card.right() - 28.0, card.bottom() - 12.0),
         );
-        // Keep the chosen row in view.
+        // Keep the chosen row in view when it (or the list) changes, not
+        // against the wheel.
         let sel_top = sel as f32 * ROW_H;
-        if sel_top < *scroll {
-            *scroll = sel_top;
-        }
-        if sel_top + ROW_H > *scroll + view.height() {
-            *scroll = sel_top + ROW_H - view.height();
+        let seen_id = Id::new((id, "seen"));
+        let seen: Option<(usize, usize, f32)> = ui.data(|d| d.get_temp(seen_id));
+        if seen != Some((sel, rows.len(), *scroll)) {
+            if sel_top < *scroll {
+                *scroll = sel_top;
+            }
+            if sel_top + ROW_H > *scroll + view.height() {
+                *scroll = sel_top + ROW_H - view.height();
+            }
         }
         let top = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(area));
         let veil = top.interact(area, Id::new((id, "veil")), Sense::click());
-        let wheel = if top.rect_contains_pointer(card) {
+        let wheel = if crate::touch::over(&top, card) {
             top.input(|i| i.smooth_scroll_delta.y)
         } else {
             0.0
@@ -506,6 +511,7 @@ impl App {
             let max = (rows.len() as f32 * ROW_H - view.height()).max(0.0);
             *scroll = (*scroll - wheel).clamp(0.0, max);
         }
+        ui.data_mut(|d| d.insert_temp(seen_id, (sel, rows.len(), *scroll)));
         let clip = p.with_clip_rect(view);
         let mut clicked = None;
         for (i, (t, s, on, icon)) in rows.iter().enumerate() {

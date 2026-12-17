@@ -323,7 +323,7 @@ impl App {
                         ),
                     };
                     match fill {
-                        None => super::widgets::gradient_pill(&p, r, 14.0, c1, c2),
+                        None => super::widgets::plain_pill(&p, r, 14.0, c1, c2),
                         Some(f) => {
                             p.rect_filled(r, 14.0, f);
                         }
@@ -335,6 +335,9 @@ impl App {
                             Stroke::new(2.5, Color32::WHITE),
                             StrokeKind::Outside,
                         );
+                    }
+                    if fill.is_none() {
+                        super::widgets::adorn_button(&p, r);
                     }
                     p.text(
                         r.center(),

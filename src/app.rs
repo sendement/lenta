@@ -271,6 +271,10 @@ pub struct App {
     pub tone: (Color32, Color32, f32),
     /// Backgrounds cross-fading: (art, opacity).
     pub bgs: Vec<((Art, Kind), f32)>,
+    /// The scale over the system's own, and the screen it came from (its
+    /// connector and size, to notice another one).
+    pub zoom: f32,
+    screen: Option<(Option<String>, crate::scale::Screen)>,
     last_frame: Option<Instant>,
     pub dt: f32,
     pub time: f64,
@@ -407,6 +411,8 @@ impl App {
                 0.0,
             ),
             bgs: Vec::new(),
+            zoom: 1.0,
+            screen: None,
             last_frame: None,
             dt: 0.016,
             time: 0.0,
@@ -902,7 +908,7 @@ impl App {
     }
 
     /// Is a window up over everything (a question, the sign-in…)?
-    fn modal_open(&self) -> bool {
+    pub(crate) fn modal_open(&self) -> bool {
         self.login.is_some()
             || self.sgdb.ask.is_some()
             || self.confirm.is_some()
@@ -1018,6 +1024,7 @@ impl App {
     /// An action, with the sound for what it did.
     pub(crate) fn handle(&mut self, a: Action) {
         use crate::sfx::Sound;
+        crate::touch::stop(&self.ctx);
         let snap = |app: &App| {
             (
                 app.game.is_some(),
@@ -1211,6 +1218,9 @@ impl App {
     }
 
     pub fn hint_items(&self) -> Vec<(Btn, &'static str)> {
+        if self.osk.as_ref().is_some_and(|o| o.bare) {
+            return vec![(Btn::Menu, tr("osk_done")), (Btn::B, tr("cancel"))];
+        }
         if self.osk.is_some() {
             return vec![
                 (Btn::A, tr("osk_key")),
@@ -1364,8 +1374,9 @@ impl App {
                     .and_then(|n| n.clone())
                     .is_some_and(|(_, song)| !song.is_empty())
             {
-                v.insert(v.len() - 1, (Btn::Y, tr("music_next")));
+                v.insert(v.len() - 1, (Btn::Menu, tr("music_next")));
             }
+            v.insert(v.len() - 1, (Btn::Y, tr("ctx_menu")));
             return v;
         }
         if self.side_focus {
@@ -1428,6 +1439,54 @@ impl App {
         }
         self.last_frame = Some(Instant::now());
         self.time += self.dt as f64;
+    }
+
+    /// The interface's size: by the screen, or as set. Ctrl + − 0 set it too.
+    fn fit_scale(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        use egui::gui_zoom::kb_shortcuts as kb;
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        let (reset, up, down) = ctx.input_mut(|i| {
+            (
+                i.consume_shortcut(&kb::ZOOM_RESET),
+                i.consume_shortcut(&kb::ZOOM_IN) || i.consume_shortcut(&kb::ZOOM_IN_SECONDARY),
+                i.consume_shortcut(&kb::ZOOM_OUT),
+            )
+        });
+        if reset {
+            self.cfg.ui_scale = 0;
+        } else if up || down {
+            self.cfg.ui_scale = crate::scale::step(self.cfg.ui_scale, up);
+        }
+        if let Some(m) = frame.winit_window().and_then(|w| w.current_monitor()) {
+            let (name, size) = (m.name(), m.size());
+            let px = (size.width as f32, size.height as f32);
+            if px.0 > 0.0
+                && px.1 > 0.0
+                && self
+                    .screen
+                    .as_ref()
+                    .is_none_or(|(n, s)| *n != name || s.px != px)
+            {
+                let diag = crate::scale::diagonal(name.as_deref());
+                // For bug reports about the size of things.
+                eprintln!("lenta: screen {name:?} {}x{}, diagonal {diag:.1?} in", px.0, px.1);
+                self.screen = Some((name, crate::scale::Screen { px, diag }));
+            }
+        }
+        let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+        let win = ctx.content_rect().size() * ctx.pixels_per_point();
+        self.zoom = crate::scale::zoom(
+            self.cfg.ui_scale,
+            native,
+            self.screen.as_ref().map(|(_, s)| s),
+            (win.x, win.y),
+        );
+        // From the next frame on.
+        if (ctx.zoom_factor() - self.zoom).abs() > 0.001 {
+            eprintln!("lenta: scale {:.2} over the system's {native:.2}", self.zoom);
+            ctx.set_zoom_factor(self.zoom);
+            ctx.request_repaint();
+        }
     }
 
     fn save_later(&mut self) {
@@ -1496,8 +1555,9 @@ fn lift(c: Color32) -> Color32 {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.frame_pacing();
+        self.fit_scale(&ui.ctx().clone(), frame);
         crate::ui::ribbon::size_cards(&self.cfg, ui.ctx().pixels_per_point());
         let ctx = ui.ctx().clone();
         self.take_scan();
@@ -1525,6 +1585,7 @@ impl eframe::App for App {
                 _ => {}
             }
         }
+        crate::touch::tick(&ctx, self.modal_open());
         let keys = self.handle_keys(ui);
         // Keys right after a pad press may be the pad itself (Steam's
         // desktop layout turns it into a keyboard): hints stay on the pad.

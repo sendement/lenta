@@ -851,7 +851,14 @@ impl App {
                     if dragged {
                         p.rect_filled(r.expand(4.0), 12.0, Color32::from_black_alpha(120));
                     }
-                    if resp.drag_started() {
+                    // The mouse drags at once; a finger scrolls, and drags
+                    // after being held.
+                    let held = crate::touch::held(ui)
+                        .is_some_and(|at| r.intersect(view).contains(at));
+                    if held {
+                        crate::touch::claim(ui.ctx());
+                    }
+                    if held || (resp.drag_started() && !crate::touch::active(ui.ctx())) {
                         self.libv.drag = Some(g.key.clone());
                     }
                 }
@@ -913,10 +920,14 @@ impl App {
                     Color32::WHITE,
                 );
             }
-            if resp.clicked() {
+            if resp.clicked() && !crate::touch::claimed(ui.ctx()) {
                 clicked = Some(i);
             }
-            if resp.secondary_clicked() {
+            // A finger held on a game lifts it: its menu comes when it's
+            // let go on the spot.
+            if resp.secondary_clicked()
+                && !(resp.long_touched() && matches!(it, Tile::Game(_)))
+            {
                 let at = resp.interact_pointer_pos();
                 menu = match it {
                     Tile::Game(g) => Some((i, crate::ui::menu::MenuFor::Game(g.key.clone()), at)),
@@ -1048,6 +1059,19 @@ impl App {
         ui.ctx().request_repaint();
         if released {
             self.libv.drag = None;
+            if crate::touch::claimed(ui.ctx()) && crate::touch::still(ui.ctx()) {
+                let i = self
+                    .lib_items()
+                    .iter()
+                    .position(|it| matches!(it, Item::Game(g) if g.key == key));
+                if let Some(i) = i {
+                    self.lib.sel = i;
+                }
+                self.side_focus = false;
+                self.libv.side = false;
+                self.open_menu(crate::ui::menu::MenuFor::Game(key), at);
+                return;
+            }
             match target {
                 Some(Some(id)) => self.add_to_coll(id, &key),
                 Some(None) => self.new_coll_with(key),

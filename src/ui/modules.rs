@@ -39,6 +39,9 @@ pub struct Mods {
     pub page: Option<ModView>,
     pub over: Option<ModView>,
     pub game: Option<ModView>,
+    /// Bring the Modules section's choice into view (after a key, not
+    /// against the wheel or a finger).
+    pub follow: bool,
     /// The Modules section's choice and scroll.
     pub sel: usize,
     pub scroll: f32,
@@ -62,6 +65,7 @@ impl Mods {
             game: None,
             sel: 0,
             scroll: 0.0,
+            follow: true,
             pick: None,
         }
     }
@@ -536,6 +540,7 @@ impl App {
 
     pub fn modules_input(&mut self, a: Action) -> bool {
         let n = self.mods.list.len();
+        self.mods.follow = true;
         match a {
             Action::Up => self.mods.sel = self.mods.sel.saturating_sub(1),
             Action::Down => self.mods.sel = (self.mods.sel + 1).min(n.saturating_sub(1)),
@@ -605,8 +610,11 @@ impl App {
         let row_h = 104.0;
         let total = n as f32 * row_h + 70.0;
         let max = (total - view.height()).max(0.0);
-        if ui.rect_contains_pointer(view) {
+        if crate::touch::over(ui, view) {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
+            if d != 0.0 {
+                self.mods.follow = false;
+            }
             self.mods.scroll = (self.mods.scroll - d).clamp(0.0, max);
         }
         let sel = self.mods.sel;
@@ -617,7 +625,7 @@ impl App {
             .min(top - 20.0)
             .max(bottom + 20.0 - view.height())
             .clamp(0.0, max);
-        if ui.input(|i| i.pointer.is_still()) || ui.input(|i| i.smooth_scroll_delta.y == 0.0) {
+        if self.mods.follow {
             let k = self.ease(12.0);
             self.mods.scroll += (want - self.mods.scroll) * k;
         }
@@ -1053,7 +1061,7 @@ impl App {
             }
             None => {
                 let max = (total - area.height()).max(0.0);
-                if ui.rect_contains_pointer(area) {
+                if crate::touch::over(ui, area) {
                     let d = ui.input(|i| i.smooth_scroll_delta.y);
                     if d != 0.0 {
                         v.scroll = (v.scroll - d).clamp(0.0, max);
@@ -1261,7 +1269,8 @@ impl App {
                         font.clone(),
                         tc,
                     );
-                    if (resp.dragged() || resp.clicked())
+                    if (resp.clicked()
+                        || resp.dragged() && crate::touch::slides(ui.ctx(), bar.expand(24.0)))
                         && let Some(pos) = resp.interact_pointer_pos()
                         && pos.x >= bar.left() - 12.0
                         && pos.x <= bar.right() + 12.0
@@ -1366,7 +1375,7 @@ impl App {
             if it.disabled {
                 continue;
             }
-            if resp.clicked() || resp.drag_started() {
+            if resp.clicked() || (resp.drag_started() && !crate::touch::active(ui.ctx())) {
                 v.sel = i;
             }
             if resp.clicked() && act.is_none() {

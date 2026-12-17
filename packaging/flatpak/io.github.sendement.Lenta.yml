@@ -23,6 +23,13 @@ finish-args:
   - --filesystem=host
   # the host's programs (.desktop entries, icons) and modules in /usr/share
   - --filesystem=host-os:ro
+  # other Flatpak apps' desktop entries and icons, for the System page
+  # (host does not cover ~/.local/share/flatpak); the exports are links
+  # into each app's own folder, so that is read too
+  - --filesystem=xdg-data/flatpak/exports:ro
+  - --filesystem=xdg-data/flatpak/app:ro
+  - --filesystem=/var/lib/flatpak/exports:ro
+  - --filesystem=/var/lib/flatpak/app:ro
   - --socket=pulseaudio
   # store pages, art, achievements, sound packs
   - --share=network

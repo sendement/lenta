@@ -41,6 +41,18 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.11.0" date="2026-12-17">
+      <description>
+        <ul>
+          <li>The interface fits the screen's real size: bigger on handhelds, small laptops and TVs; or a scale of your own</li>
+          <li>Touch: a finger scrolls every list; held on a card it opens the game's menu or lifts the card to drop it on a collection</li>
+          <li>The game's menu (its settings, libraries, shader cache) on its own page too: Y, or the button beside Play</li>
+          <li>The on-screen keyboard can be switched off for the system's own; texts may be longer than 80 characters</li>
+          <li>LT and RT work on gamepads without a ready mapping, such as the ROG Ally's</li>
+          <li>Flatpak: the System page lists other Flatpak apps</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.10.0" date="2026-12-02">
       <description>
         <ul>

@@ -16,6 +16,8 @@ use crate::input::Action;
 pub enum S {
     Lang,
     Fullscreen,
+    UiScale,
+    OskOn,
     Pinned,
     Speed,
     Orientation,
@@ -113,6 +115,8 @@ const ROWS: &[Row] = &[
     Row::Head("s_general"),
     Row::Item(S::Lang),
     Row::Item(S::Fullscreen),
+    Row::Item(S::UiScale),
+    Row::Item(S::OskOn),
     Row::Item(S::Pinned),
     Row::Item(S::Speed),
     Row::Item(S::ThemeMusic),
@@ -180,6 +184,7 @@ fn kind(s: S) -> Kind {
         S::Speed => sl(0.3, 2.5, 0.1),
         S::MusicVolume | S::SoundVolume => sl(0.05, 1.0, 0.05),
         S::Fullscreen
+        | S::OskOn
         | S::Pinned
         | S::Reflection
         | S::Titles
@@ -217,6 +222,8 @@ fn label(s: S) -> &'static str {
     tr(match s {
         S::Lang => "lang",
         S::Fullscreen => "fullscreen",
+        S::UiScale => "ui_scale",
+        S::OskOn => "osk_on",
         S::Pinned => "sidebar_pinned",
         S::Speed => "speed",
         S::Orientation => "orientation",
@@ -297,6 +304,7 @@ fn slider_ref(c: &mut Config, s: S) -> Option<&mut f32> {
 fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
     Some(match s {
         S::Fullscreen => &mut c.fullscreen,
+        S::OskOn => &mut c.osk,
         S::Pinned => &mut c.sidebar_pinned,
         S::Reflection => &mut c.reflection,
         S::Titles => &mut c.titles,
@@ -383,6 +391,7 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
                 d,
             )
         }
+        S::UiScale => c.ui_scale = cycle(&crate::scale::STEPS, c.ui_scale, d),
         S::FestiveFx => c.festive_fx = cycle(&[0, 1, 2], c.festive_fx, d),
         S::RarityStyle => {
             use crate::config::RarityStyle as R;
@@ -755,7 +764,7 @@ impl App {
         }
         let total = y;
         let max = (total - view.height() + 20.0).max(0.0);
-        if ui.rect_contains_pointer(view) {
+        if crate::touch::over(ui, view) {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
             if d != 0.0 {
                 self.set.scroll = (self.set.scroll - d).clamp(0.0, max);
@@ -846,7 +855,14 @@ impl App {
                         pos2(row.right() - 16.0, row.bottom()),
                     );
                     self.draw_value(&p, vr, *s, focused, tc);
-                    if resp.clicked() || resp.drag_started() {
+                    // A finger drags only the sliders; on the rest it scrolls.
+                    let touch = crate::touch::active(ui.ctx());
+                    let slider = matches!(kind(*s), Kind::Slider { .. });
+                    if resp.clicked()
+                        || (resp.drag_started()
+                            && (!touch
+                                || slider && crate::touch::slides(ui.ctx(), vr.expand(20.0))))
+                    {
                         let x = resp.interact_pointer_pos().map(|p| p.x).unwrap_or(0.0);
                         // Left third of the value: back; else forward.
                         let d = if x < vr.left() + vr.width() * 0.25 {
@@ -857,8 +873,9 @@ impl App {
                         clicked = Some((i, if x >= vr.left() { d } else { 0 }));
                     }
                     if resp.dragged()
-                        && let (Kind::Slider { .. }, Some(pos)) =
-                            (kind(*s), resp.interact_pointer_pos())
+                        && slider
+                        && crate::touch::slides(ui.ctx(), vr.expand(20.0))
+                        && let Some(pos) = resp.interact_pointer_pos()
                     {
                         let bar = slider_bar(vr);
                         drag = Some((i, ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0)));
@@ -953,6 +970,14 @@ impl App {
                         tr("sounds_steam").to_string()
                     } else {
                         self.cfg.sound_pack.clone()
+                    }
+                } else if s == S::UiScale {
+                    // What it comes to, when that isn't what it says.
+                    let now = (self.zoom * 100.0).round() as u32;
+                    match self.cfg.ui_scale {
+                        0 => format!("{} · {now}%", tr("ui_scale_auto")),
+                        n if now < n => format!("{n}% → {now}%"),
+                        n => format!("{n}%"),
                     }
                 } else {
                     choice_text(&self.cfg, s).to_string()
@@ -1157,7 +1182,10 @@ impl App {
             );
             if let Some(pos) = resp
                 .interact_pointer_pos()
-                .filter(|_| resp.dragged() || resp.clicked())
+                .filter(|_| {
+                    resp.clicked()
+                        || resp.dragged() && crate::touch::slides(ui.ctx(), bar.expand(12.0))
+                })
             {
                 self.set.color_edit = Some(k);
                 self.set.hsv[k] =

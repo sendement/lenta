@@ -196,6 +196,12 @@ impl App {
         }
         let tab_i = tabs.iter().position(|t| *t == v.tab).unwrap_or(0);
         let inside = v.focus == INSIDE;
+        // Y: the same menu as on Home, from any tab.
+        if a == Action::Actions {
+            let k = v.key.clone();
+            self.open_menu(super::menu::MenuFor::Game(k), None);
+            return;
+        }
         // Achievements: chosen one by one; A shows a hidden one.
         if inside && v.tab == Tab::Achievements {
             match a {
@@ -322,8 +328,8 @@ impl App {
                 let k = v.key.clone();
                 self.play(&k);
             }
-            // Y: another theme song.
-            Action::Actions if self.cfg.theme_music => self.music.next(),
+            // Menu: another theme song.
+            Action::Menu if self.cfg.theme_music => self.music.next(),
             Action::LeftTrigger | Action::RightTrigger => {
                 let n = tabs.len();
                 let j = if a == Action::RightTrigger {
@@ -745,6 +751,22 @@ impl App {
             let k = g.key.clone();
             self.play(&k);
         }
+        // The game's menu (its settings, libraries, mods), for the mouse
+        // and a finger.
+        let more_r = Rect::from_min_size(play_r.right_top() + vec2(12.0, 0.0), vec2(58.0, 58.0));
+        let more = ui.interact(more_r, ui.id().with("game_menu"), Sense::click());
+        p.rect_filled(
+            more_r,
+            14.0,
+            Color32::from_white_alpha(if more.hovered() { 44 } else { 26 }),
+        );
+        widgets::icon(&p, more_r.center(), 26.0, Icon::Sliders, Color32::WHITE);
+        if more.clicked() {
+            self.open_menu(
+                super::menu::MenuFor::Game(g.key.clone()),
+                Some(more_r.left_bottom()),
+            );
+        }
         let tabs = self.tabs_of(&g);
         let labels: Vec<String> = tabs
             .iter()
@@ -773,10 +795,10 @@ impl App {
         // When they don't all fit, the row moves to keep the open one in
         // sight, with a bit of its neighbours.
         let row = Rect::from_min_max(
-            pos2(play_r.right() + 20.0, row_y),
+            pos2(more_r.right() + 12.0, row_y),
             pos2(rect.right() - 8.0, row_y + 64.0),
         );
-        let first = play_r.right() + 28.0;
+        let first = more_r.right() + 20.0;
         let at = tabs.iter().position(|t| *t == tab).unwrap_or(0);
         let width = |i: usize| galleys[i].size().x + 36.0;
         let left: f32 = (0..at).map(|i| width(i) + 12.0).sum();
@@ -834,7 +856,7 @@ impl App {
             pos2(rect.left() + pad, row_y + 84.0),
             pos2(rect.right() - pad, rect.bottom()),
         );
-        if ui.rect_contains_pointer(body) {
+        if crate::touch::over(ui, body) {
             let d = ui.input(|i| i.smooth_scroll_delta.y);
             if let Some(v) = self.game.as_mut() {
                 // Down folds the header (when there's more below); up at
@@ -850,7 +872,12 @@ impl App {
         let scroll = self.game.as_ref().map(|v| v.scroll).unwrap_or(0.0);
         let shown = self.game.as_ref().map(|v| v.shown).unwrap_or(0.0);
         let k = self.ease(14.0);
-        let eased = shown + (scroll - shown) * k;
+        // Under a finger the page moves with it.
+        let eased = if crate::touch::active(ui.ctx()) {
+            scroll
+        } else {
+            shown + (scroll - shown) * k
+        };
         if let Some(v) = self.game.as_mut() {
             v.shown = eased;
         }

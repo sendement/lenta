@@ -148,6 +148,12 @@ pub struct Config {
     pub ach_recap: bool,
     pub rarity_style: RarityStyle,
     pub grade_style: GradeStyle,
+    /// How big the interface is, percent of the system's scale; 0: by the
+    /// screen's real size.
+    pub ui_scale: u32,
+    /// The launcher's own keyboard on the screen; off: a system's one (or
+    /// a real one) types.
+    pub osk: bool,
     pub festive: Festive,
     /// How much of a holiday moves: 0 nothing, 1 some, 2 lots.
     pub festive_fx: u32,
@@ -235,6 +241,8 @@ impl Default for Config {
             ach_recap: true,
             rarity_style: RarityStyle::Glow,
             grade_style: GradeStyle::Aurora,
+            ui_scale: 0,
+            osk: true,
             festive: Festive::Auto,
             festive_fx: 1,
             festive_colors: true,
