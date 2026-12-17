@@ -815,7 +815,7 @@ impl App {
         let ease = self.ease(12.0);
         grid::scroll(ui, &mut self.lib, &lay, view, items.len(), ease);
         let p = ui.painter_at(view);
-        let pulse = ((self.time * 2.2).sin() * 0.5 + 0.5) as f32;
+        let pulse = ((self.calm.time * 2.2).sin() * 0.5 + 0.5) as f32;
         let grid_focus = !self.libv.side && !self.side_focus;
         let mut clicked = None;
         let mut menu = None;

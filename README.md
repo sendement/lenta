@@ -8,6 +8,9 @@ A gamepad-first game launcher for Linux, written in Rust with egui.
   middle or all one way), rounding, reflection and glow are all settings, with
   a live preview. The accent is your own colour, a gradient, or taken from the
   selected card's art. The selected game's art fills the background.
+  What moves only for its looks (the glow, snow, a rare achievement's shine)
+  comes to rest after 20 seconds untouched, and at once while the system
+  saves power; nothing is drawn then.
 - **Holiday decorations** — around New Year, Valentine's Day, Women's Day
   (8 March), Cosmonautics Day, Easter (both dates) and Halloween the launcher
   dresses up on its own: a garland, bunting or a cobweb along the top, a scene

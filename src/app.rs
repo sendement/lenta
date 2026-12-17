@@ -278,6 +278,7 @@ pub struct App {
     last_frame: Option<Instant>,
     pub dt: f32,
     pub time: f64,
+    pub calm: crate::calm::Calm,
     was_focused: bool,
     /// The choice as the last frame left it.
     nav: NavMark,
@@ -416,6 +417,7 @@ impl App {
             last_frame: None,
             dt: 0.016,
             time: 0.0,
+            calm: Default::default(),
             was_focused: true,
             nav: NavMark::default(),
             last_input: Instant::now(),
@@ -1603,6 +1605,11 @@ impl eframe::App for App {
             self.last_input = Instant::now();
             self.handle(a);
         }
+        if focused && !self.was_focused {
+            self.last_input = Instant::now();
+        }
+        let idle = self.cfg.rest.then(|| self.last_input.elapsed());
+        self.calm.tick(self.dt, idle);
         // Back from a game: play time and achievements may have changed.
         if focused && !self.was_focused && self.last_scan.elapsed() > Duration::from_secs(30) {
             self.rescan();
@@ -1663,8 +1670,8 @@ impl eframe::App for App {
         let target = self.target_accent();
         let k = self.ease(6.0);
         self.accent = (
-            crate::ui::card::lerp(self.accent.0, target.0, k),
-            crate::ui::card::lerp(self.accent.1, target.1, k),
+            crate::ui::card::toward(self.accent.0, target.0, k),
+            crate::ui::card::toward(self.accent.1, target.1, k),
         );
         if self.accent != target {
             ctx.request_repaint();
@@ -1672,7 +1679,7 @@ impl eframe::App for App {
 
         let festive = crate::ui::festive::active(&self.cfg);
         crate::ui::festive::set_now(festive);
-        let fx_time = ui.input(|i| i.time);
+        let fx_time = self.calm.time;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::from_rgb(10, 11, 16)))
             .show(ui, |ui| {
@@ -1793,18 +1800,20 @@ impl eframe::App for App {
         }
         self.sound_watch(&ctx);
         self.save_later();
-        if focused && self.game.is_none() && self.events_moving() {
+        let calm = !self.calm.moving();
+        if focused && !calm && self.game.is_none() && self.events_moving() {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
         if self.animating() {
             ctx.request_repaint();
         } else if focused
+            && !calm
             && self.cfg.festive_fx > 0
             && crate::ui::festive::active(&self.cfg).is_some()
         {
             // Snow falls, lights blink.
             ctx.request_repaint_after(Duration::from_millis(33));
-        } else if focused && self.cfg.glow > 0.0 && self.game.is_none() {
+        } else if focused && !calm && self.cfg.glow > 0.0 && self.game.is_none() {
             // The selected card's glow breathes; never while a game is up.
             ctx.request_repaint_after(Duration::from_millis(33));
         }

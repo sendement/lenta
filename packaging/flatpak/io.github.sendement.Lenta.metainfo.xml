@@ -41,6 +41,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.11.2" date="2026-12-18">
+      <description>
+        <ul>
+          <li>No more redrawing for nothing: the accent colour's fade never quite ended, so lenta drew 120 frames a second for ever, even out of sight; a handheld now spends about half as much power with it open</li>
+          <li>The glow, holiday snow and rare achievements' shine come to rest after 20 seconds untouched, and at once while the system saves power ("Rest when idle" in the look settings)</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.11.1" date="2026-12-17">
       <description>
         <ul>

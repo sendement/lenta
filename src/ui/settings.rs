@@ -45,6 +45,7 @@ pub enum S {
     Festive,
     FestiveFx,
     FestiveColors,
+    Rest,
     Steam,
     Heroic,
     Lutris,
@@ -112,6 +113,7 @@ const ROWS: &[Row] = &[
     Row::Item(S::Festive),
     Row::Item(S::FestiveFx),
     Row::Item(S::FestiveColors),
+    Row::Item(S::Rest),
     Row::Head("s_general"),
     Row::Item(S::Lang),
     Row::Item(S::Fullscreen),
@@ -191,6 +193,7 @@ fn kind(s: S) -> Kind {
         | S::BgHero
         | S::BgTint
         | S::FestiveColors
+        | S::Rest
         | S::Steam
         | S::Heroic
         | S::Lutris
@@ -251,6 +254,7 @@ fn label(s: S) -> &'static str {
         S::Festive => "festive",
         S::FestiveFx => "festive_fx",
         S::FestiveColors => "festive_colors",
+        S::Rest => "rest",
         S::Steam => "src_steam",
         S::Heroic => "src_heroic",
         S::Lutris => "src_lutris",
@@ -311,6 +315,7 @@ fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
         S::BgHero => &mut c.bg_hero,
         S::BgTint => &mut c.bg_tint,
         S::FestiveColors => &mut c.festive_colors,
+        S::Rest => &mut c.rest,
         S::Steam => &mut c.steam,
         S::Heroic => &mut c.heroic,
         S::Lutris => &mut c.lutris,
@@ -1221,7 +1226,7 @@ impl App {
             return;
         }
         let sel = self.home.sel.min(games.len() - 1);
-        let pulse = ((self.time * 2.2).sin() * 0.5 + 0.5) as f32;
+        let pulse = ((self.calm.time * 2.2).sin() * 0.5 + 0.5) as f32;
         let band = area.shrink(16.0);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(band));
         child.set_clip_rect(band);

@@ -159,6 +159,9 @@ pub struct Config {
     pub festive_fx: u32,
     /// The holiday's colours as the accent.
     pub festive_colors: bool,
+    /// What moves for its looks stops when nothing is touched for a while,
+    /// and while the system saves power.
+    pub rest: bool,
     /// With a Steam account: the owned games that aren't installed, in
     /// the library.
     pub show_uninstalled: bool,
@@ -246,6 +249,7 @@ impl Default for Config {
             festive: Festive::Auto,
             festive_fx: 1,
             festive_colors: true,
+            rest: true,
             show_uninstalled: true,
             theme_music: false,
             ui_sounds: true,

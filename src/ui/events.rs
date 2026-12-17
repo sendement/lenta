@@ -555,7 +555,7 @@ impl App {
             }
             p.rect_filled(r, 14.0, Color32::from_black_alpha(110));
             if let Some(t) = s.tier_reached() {
-                let ph = crate::shine::phase(ui.input(|i| i.time));
+                let ph = crate::shine::phase(self.calm.time);
                 crate::shine::grade(&p, r, 14.0, t, self.cfg.grade_style, ph);
                 p.rect_filled(r, 14.0, Color32::from_black_alpha(130));
             }

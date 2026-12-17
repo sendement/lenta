@@ -4,6 +4,7 @@ mod account;
 mod achwatch;
 mod app;
 mod banner;
+mod calm;
 mod colls;
 mod config;
 mod dllmods;

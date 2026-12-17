@@ -216,7 +216,7 @@ impl App {
         let rect = rect.shrink2(vec2(40.0, 0.0));
         let p = ui.painter_at(rect.expand(16.0));
         let (c1, _) = self.accent;
-        let ph = crate::shine::phase(ui.input(|i| i.time));
+        let ph = crate::shine::phase(self.calm.time);
         p.text(
             rect.left_top() + vec2(0.0, 26.0),
             Align2::LEFT_TOP,
@@ -497,7 +497,7 @@ impl App {
             self.open_achievements(k);
         }
         let focused = ui.input(|i| i.viewport().focused).unwrap_or(true);
-        if focused && moving && self.page == Page::Trophies {
+        if focused && moving && self.calm.moving() && self.page == Page::Trophies {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(33));
         }

@@ -253,7 +253,7 @@ impl App {
             }
         }
         let mut clicked = None;
-        let ph = crate::shine::phase(ui.input(|i| i.time));
+        let ph = crate::shine::phase(self.calm.time);
         let mut moving = false;
         for (i, e) in list.iter().enumerate() {
             let r = Rect::from_min_size(pos2(body.left(), y), vec2(w, height(e, wide)));
@@ -284,7 +284,7 @@ impl App {
                 clicked = Some(i);
             }
         }
-        if moving && ui.input(|i| i.focused) {
+        if moving && self.calm.moving() && ui.input(|i| i.focused) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(33));
         }

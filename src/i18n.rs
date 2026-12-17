@@ -799,6 +799,7 @@ pub fn tr(key: &str) -> &'static str {
         "festive" => ("Holiday decorations", "Праздничное оформление"),
         "festive_fx" => ("Holiday motion", "Движение украшений"),
         "festive_colors" => ("Holiday colours", "Цвета праздника"),
+        "rest" => ("Rest when idle", "Замирать без дела"),
         "fe_auto" => ("By the calendar", "По календарю"),
         "fe_off" => ("Off", "Выключено"),
         "fe_still" => ("Still", "Без движения"),

@@ -87,7 +87,7 @@ impl App {
         let layer = LayerId::new(Order::Foreground, Id::new("recap"));
         let p = ui.ctx().layer_painter(layer);
         let t = r.opened.elapsed().as_secs_f32();
-        let ph = crate::shine::phase(t as f64);
+        let ph = crate::shine::phase(self.calm.time);
         let shown = (t / 0.3).min(1.0);
         p.rect_filled(area, 0.0, Color32::from_black_alpha((205.0 * shown) as u8));
         let (c1, c2) = self.accent;
@@ -327,6 +327,8 @@ impl App {
         {
             self.recap_input(Action::Back);
         }
-        ui.ctx().request_repaint_after(Duration::from_millis(33));
+        if t < 0.5 || self.calm.moving() {
+            ui.ctx().request_repaint_after(Duration::from_millis(33));
+        }
     }
 }

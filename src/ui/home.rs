@@ -68,8 +68,8 @@ impl App {
         };
         let k = self.ease(6.0);
         self.tone = (
-            card::lerp(self.tone.0, target.0, k),
-            card::lerp(self.tone.1, target.1, k),
+            card::toward(self.tone.0, target.0, k),
+            card::toward(self.tone.1, target.1, k),
             self.tone.2 + (target.2 - self.tone.2) * k,
         );
         if (self.tone.0, self.tone.1) != (target.0, target.1)
@@ -167,7 +167,7 @@ impl App {
         }
         if let Some(h) = super::festive::active(&self.cfg) {
             use super::festive::{Layer, draw};
-            let t = ui.input(|i| i.time);
+            let t = self.calm.time;
             draw(&p, full, h, t, self.cfg.festive_fx, Layer::Back, None);
             // Home puts its scene over the ribbon itself; a game's page is
             // all text and keeps only the rest.
@@ -290,7 +290,7 @@ impl App {
             );
             (band, info)
         };
-        let pulse = ((self.time * 2.2).sin() * 0.5 + 0.5) as f32;
+        let pulse = ((self.calm.time * 2.2).sin() * 0.5 + 0.5) as f32;
         let look = Look {
             accent: self.accent,
             pulse,
@@ -350,7 +350,7 @@ impl App {
         }
         if let Some(h) = super::festive::active(&self.cfg) {
             // Over the ribbon, under the text.
-            let t = ui.input(|i| i.time);
+            let t = self.calm.time;
             let ribbon = (!horizontal).then_some(band.left());
             let full = ui.ctx().content_rect();
             super::festive::draw(

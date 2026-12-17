@@ -282,6 +282,19 @@ pub fn glow(painter: &Painter, pose: &Pose, c1: Color32, c2: Color32, glow: f32,
     );
 }
 
+/// One step of easing `a` to `b`: always at least one shade nearer, so it
+/// gets there. (Rounding alone leaves it a few shades short for ever, and
+/// whoever redraws till it is there never stops.)
+pub fn toward(a: Color32, b: Color32, k: f32) -> Color32 {
+    let one = |a: u8, b: u8| {
+        let to = (a as f32 + (b as f32 - a as f32) * k.clamp(0.0, 1.0)).round() as u8;
+        if to == a { a.saturating_add((b > a) as u8) - (b < a) as u8 } else { to }
+    };
+    let (x, y) = (a.to_array(), b.to_array());
+    let [r, g, b, a] = std::array::from_fn(|i| one(x[i], y[i]));
+    Color32::from_rgba_premultiplied(r, g, b, a)
+}
+
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Color32::from_rgba_premultiplied(
@@ -300,4 +313,21 @@ pub fn mul(a: Color32, b: Color32) -> Color32 {
         f(a.b(), b.b()),
         f(a.a(), b.a()),
     )
+}
+
+#[cfg(test)]
+mod toward_tests {
+    use super::*;
+
+    #[test]
+    fn gets_there() {
+        let to = Color32::from_rgb(200, 13, 0);
+        let mut c = Color32::from_rgb(0, 255, 3);
+        for _ in 0..300 {
+            // As at 120 frames a second.
+            c = toward(c, to, 0.049);
+        }
+        assert_eq!(c, to);
+        assert_eq!(toward(to, to, 0.049), to);
+    }
 }

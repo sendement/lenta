@@ -1080,7 +1080,7 @@ impl App {
         // Room at the sides for rare ones' glow.
         let p = ui.painter_at(body.expand2(vec2(20.0, 0.0)));
         let (c1, c2) = self.accent;
-        let ph = crate::shine::phase(ui.input(|i| i.time));
+        let ph = crate::shine::phase(self.calm.time);
         // Whether anything on screen moves.
         let mut moving = false;
         let list: Vec<Achievement> = match Some(self.store.achievements(g)) {
@@ -1370,7 +1370,7 @@ impl App {
             }
         }
         // Moving things are redrawn while lenta is in front.
-        if moving && ui.input(|i| i.focused) {
+        if moving && self.calm.moving() && ui.input(|i| i.focused) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(33));
         }
