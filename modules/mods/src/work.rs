@@ -1,6 +1,5 @@
 //! Work that outlasts a question (lenta waits 20 s for an answer):
-//! unpacking and putting in a mod, downloading from Nexus. Each job is a
-//! file in `jobs/`; the program runs again on its own (`lenta-mods work
+//! unpacking and putting in a mod. Each job is a file in `jobs/`; the program runs again on its own (`lenta-mods work
 //! <id>`) to do it, and the pages read how far it got.
 
 use std::io::Read;
@@ -9,13 +8,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::layout::{Choices, Layout, Plan};
-use crate::store::{self, Game, Nexus, Rec, data, now};
+use crate::store::{self, Game, Rec, data, now};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Job {
     pub id: String,
-    /// "install" or "download".
+    /// "install".
     pub kind: String,
     pub game: String,
     pub root: PathBuf,
@@ -26,13 +25,9 @@ pub struct Job {
     pub message: String,
     pub name: String,
     pub version: String,
-    pub nexus: Option<Nexus>,
-    pub nexus_id: Option<u64>,
     /// Variants to choose from, and the one chosen.
     pub options: Vec<String>,
     pub chosen: Option<usize>,
-    /// A download's link (nxm://…).
-    pub link: String,
     pub started: u64,
 }
 
@@ -190,28 +185,19 @@ pub fn unpack(archive: &Path, to: &Path, mut progress: impl FnMut(f32)) -> Resul
 }
 
 /// Start putting an archive in (the job runs on its own).
-pub fn start_install(
-    game: &str,
-    root: &Path,
-    archive: &Path,
-    nexus: Option<Nexus>,
-    name: Option<(String, String)>,
-) -> Result<Job, String> {
+pub fn start_install(game: &str, root: &Path, archive: &Path) -> Result<Job, String> {
     let mut j = Job::new("install");
     let file = archive
         .file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    let (n, v, nid) = crate::layout::parse_name(&file);
-    let (n, v) = name.unwrap_or((n, v));
+    let (n, v) = crate::layout::parse_name(&file);
     j.game = game.into();
     j.root = root.into();
     j.archive = archive.into();
     j.name = n;
     j.version = v;
-    j.nexus_id = nid.or(nexus.as_ref().map(|x| x.mod_id));
-    j.nexus = nexus;
     j.message = file;
     j.save();
     spawn(&j.id)?;
@@ -221,10 +207,8 @@ pub fn start_install(
 /// The job's work, in the program run on its own.
 pub fn run(id: &str) {
     let Some(mut j) = Job::load(id) else { return };
-    match j.kind.as_str() {
-        "install" => install(&mut j),
-        "download" => download(&mut j),
-        _ => {}
+    if j.kind == "install" {
+        install(&mut j);
     }
 }
 
@@ -350,11 +334,6 @@ fn commit(j: &Job, plan: &Plan, variant: &str) -> Result<String, String> {
         std::fs::write(&dst, b"").map_err(|e| e.to_string())?;
         files.push(m.to_string_lossy().to_string());
     }
-    if let Some(n) = &j.nexus
-        && g.domain.is_empty()
-    {
-        g.domain = n.domain.clone();
-    }
     g.add(Rec {
         id,
         name: name.clone(),
@@ -363,70 +342,7 @@ fn commit(j: &Job, plan: &Plan, variant: &str) -> Result<String, String> {
         enabled: true,
         files,
         archive: j.message.clone(),
-        nexus: j.nexus.clone(),
-        nexus_id: j.nexus_id,
         installed: now(),
-        update: None,
     })?;
     Ok(name)
-}
-
-/// An nxm link: ask Nexus for the file's address, fetch it.
-pub fn start_download(link: &str) -> Result<Job, String> {
-    let l = crate::nexus::parse_link(link).ok_or("not an nxm:// link")?;
-    let mut j = Job::new("download");
-    j.link = link.to_string();
-    j.nexus = Some(Nexus {
-        domain: l.domain.clone(),
-        mod_id: l.mod_id,
-        file_id: l.file_id,
-    });
-    j.nexus_id = Some(l.mod_id);
-    j.name = format!("{} #{}", l.domain, l.mod_id);
-    j.save();
-    Ok(j)
-}
-
-fn download(j: &mut Job) {
-    let cfg = crate::nexus::Config::load();
-    let Some(l) = crate::nexus::parse_link(&j.link) else {
-        return j.fail("bad link");
-    };
-    if let Ok((name, version)) = crate::nexus::mod_info(&cfg.apikey, &l.domain, l.mod_id) {
-        j.name = name;
-        j.version = version;
-        j.save();
-    }
-    let (url, file) = match crate::nexus::download_url(&cfg.apikey, &l) {
-        Ok(x) => x,
-        Err(e) => return j.fail(e),
-    };
-    let to = crate::nexus::downloads().join(&file);
-    j.message = file;
-    j.save();
-    if store::dry() {
-        j.status = "done".into();
-        j.save();
-        return;
-    }
-    let id = j.id.clone();
-    let r = crate::nexus::fetch(&url, &to, |got, total| {
-        if let Some(mut k) = Job::load(&id) {
-            k.progress = if total > 0 {
-                got as f32 / total as f32
-            } else {
-                0.0
-            };
-            k.save();
-        }
-    });
-    match r {
-        Ok(()) => {
-            j.archive = to;
-            j.status = "done".into();
-            j.progress = 1.0;
-            j.save();
-        }
-        Err(e) => j.fail(e),
-    }
 }

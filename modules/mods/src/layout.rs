@@ -440,8 +440,8 @@ fn plan_one(top: &Path, l: &Layout, name: &str) -> Result<Plan, String> {
 
 /// A mod's name and version from its archive's name, as Nexus Mods
 /// names downloads: "Name-123-1-2-1700000000.zip", or the newer
-/// "Name 123 1.2 2026-07-20T00-27Z hash.zip". (name, version, mod id)
-pub fn parse_name(file: &str) -> (String, String, Option<u64>) {
+/// "Name 123 1.2 2026-07-20T00-27Z hash.zip".
+pub fn parse_name(file: &str) -> (String, String) {
     let stem = file
         .trim_end_matches(".zip")
         .trim_end_matches(".7z")
@@ -454,10 +454,10 @@ pub fn parse_name(file: &str) -> (String, String, Option<u64>) {
         .iter()
         .position(|w| w.len() >= 16 && w.as_bytes().get(4) == Some(&b'-') && w.contains('T'))
         && di >= 3
-        && let Ok(id) = words[di - 2].parse::<u64>()
+        && words[di - 2].parse::<u64>().is_ok()
     {
         let name = words[..di - 2].join(" ");
-        return (name, words[di - 1].to_string(), Some(id));
+        return (name, words[di - 1].to_string());
     }
     // Older: Name-ID-v-e-r-timestamp.
     let parts: Vec<&str> = stem.split('-').collect();
@@ -472,9 +472,9 @@ pub fn parse_name(file: &str) -> (String, String, Option<u64>) {
     {
         let name = parts[..ii].join("-");
         let ver = parts[ii + 1..parts.len() - 1].join(".");
-        return (name, ver, parts[ii].parse().ok());
+        return (name, ver);
     }
-    (stem, String::new(), None)
+    (stem, String::new())
 }
 
 #[cfg(test)]
@@ -592,19 +592,19 @@ mod tests {
     fn names() {
         assert_eq!(
             parse_name("AlwaysFullHealth 58 2 2026-07-20T00-27Z mh9STl6uh.zip"),
-            ("AlwaysFullHealth".into(), "2".into(), Some(58))
+            ("AlwaysFullHealth".into(), "2".into())
         );
         assert_eq!(
             parse_name("Better Lantern 198 1.0 2026-09-24T19-25Z 5Xf2bPYKM.zip"),
-            ("Better Lantern".into(), "1.0".into(), Some(198))
+            ("Better Lantern".into(), "1.0".into())
         );
         assert_eq!(
             parse_name("carefree-mode-14-1-0-1759448262.zip"),
-            ("carefree-mode".into(), "1.0".into(), Some(14))
+            ("carefree-mode".into(), "1.0".into())
         );
         assert_eq!(
             parse_name("whatever.7z"),
-            ("whatever".into(), String::new(), None)
+            ("whatever".into(), String::new())
         );
     }
 }

@@ -13,14 +13,6 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Nexus {
-    pub domain: String,
-    pub mod_id: u64,
-    pub file_id: u64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Rec {
     pub id: String,
     pub name: String,
@@ -30,12 +22,7 @@ pub struct Rec {
     /// Relative to the game's root.
     pub files: Vec<String>,
     pub archive: String,
-    pub nexus: Option<Nexus>,
-    /// A Nexus mod id from the archive's name (no domain known).
-    pub nexus_id: Option<u64>,
     pub installed: u64,
-    /// The newest version Nexus knows, when it's newer.
-    pub update: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -44,8 +31,6 @@ pub struct Game {
     pub key: String,
     pub root: PathBuf,
     pub mods: Vec<Rec>,
-    /// The Nexus Mods game ("echoesofaincrad"), once known.
-    pub domain: String,
     /// Folders the mods made in the game (taken away when empty again;
     /// the game's own are left).
     pub made_dirs: Vec<String>,

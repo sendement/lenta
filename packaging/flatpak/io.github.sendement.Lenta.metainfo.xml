@@ -25,7 +25,7 @@
       <li>Power off, restart and log out from the side panel</li>
       <li>Own Windows programs: installers run in prefixes made here with Proton (through umu) or Wine, the program to run found, libraries through winetricks at one press</li>
       <li>External modules: own sections and per-game settings (a MangoHud example included)</li>
-      <li>A mod manager module: mods from archives and Nexus Mods, linked into games without copying</li>
+      <li>A mod manager module: mods from archives, linked into games without copying</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.sendement.Lenta.desktop</launchable>
@@ -41,6 +41,13 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.11.1" date="2026-12-17">
+      <description>
+        <ul>
+          <li>Mods: the Nexus Mods account, download links and update checks are gone; mods go in from archives, as before</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.11.0" date="2026-12-17">
       <description>
         <ul>
