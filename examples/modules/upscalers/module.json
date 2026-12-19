@@ -2,10 +2,10 @@
   "id": "upscalers",
   "name": { "en": "Upscalers", "ru": "Апскейлеры" },
   "description": {
-    "en": "FSR 4 or XeSS in place of a game's own DLSS, and ANR frame generation: OptiScaler put in and taken out on each game's page.",
-    "ru": "FSR 4 или XeSS вместо DLSS самой игры и генерация кадров ANR: OptiScaler ставится и убирается на странице каждой игры."
+    "en": "FSR 4 or XeSS in place of a game's own DLSS, and ANR or HelixSR frame generation: OptiScaler put in and taken out on each game's page.",
+    "ru": "FSR 4 или XeSS вместо DLSS самой игры и генерация кадров ANR или HelixSR: OptiScaler ставится и убирается на странице каждой игры."
   },
-  "version": "1.0",
+  "version": "1.1",
   "exec": ["python3", "upscalers.py"],
   "icon": "icon.png",
   "show": "menu",

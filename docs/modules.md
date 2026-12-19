@@ -212,7 +212,7 @@ Five examples:
   (with a known checksum), per game: multiplier, the game's own FPS, quality,
   a counter.
 - `examples/modules/upscalers` puts OptiScaler (FSR 4 or XeSS in place of the
-  game's DLSS), and ANR frame generation with it, into a game's folder and
+  game's DLSS), and ANR or HelixSR frame generation with it, into a game's folder and
   takes it out again; no file of the game is replaced. Long work goes on in a
   process of its own, with its progress on the page.
 - `examples/modules/demo` shows every item and a game tab.

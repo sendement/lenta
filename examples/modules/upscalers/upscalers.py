@@ -6,6 +6,9 @@
 - ANR FG by Apex Compute (beta, closed), https://github.com/apex-compute/ANR:
   frame generation in place of the game's own. It comes with a newer
   OptiScaler, which takes the place of the one above.
+- HelixSR by lonewolf0622 (freeware, closed), https://github.com/lonewolf0622/HelixSR:
+  its frame generation and its FSR 4, with an OptiScaler of its own (GPL-3.0).
+  Its DLSS is left out: that one has to be built from NVIDIA's library.
 
 Nothing of theirs is in this file or comes with it: the module downloads the
 authors' own release, a known version with a known checksum, when asked.
@@ -46,7 +49,18 @@ PACKS = {
         "needs": ["game/dxgi.dll", "game/OptiScaler.ini",
                   "game/OptiScaler/custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll"],
     },
+    "helix": {
+        "name": "HelixSR", "version": "3.4.1", "size": 294792182,
+        "url": "https://github.com/lonewolf0622/HelixSR/releases/download/v3.4.1/HelixSR-3.4.1.zip",
+        "sha256": "31ab3fcee0aa385712c123c6717dc579c60aeaeff40f705dbe91753f96ac46da",
+        "top": "HelixSR-3.4.1",
+        "keep": ["helixsr-scaler", "LICENSE", "THIRD_PARTY_NOTICES.md", "SOURCE.md"],
+        "needs": ["helixsr-scaler/OptiScaler.dll", "helixsr-scaler/OptiScaler.ini",
+                  "helixsr-scaler/OptiScaler/custom/HelixSR-FG/dlssg/nvngx_dlssg.dll"],
+    },
 }
+# Crashes on RADV when it starts, and at the game's start when it is the one chosen.
+HELIX_SKIP = "HLX FSR 4 Full"
 INI, SUB = "OptiScaler.ini", "OptiScaler"
 # Names the game's program loads by itself; the first one free is taken.
 PROXIES = ["dxgi.dll", "winmm.dll", "version.dll"]
@@ -55,6 +69,7 @@ UPSCALERS = {
     "xess": {"Dx12Upscaler": "xess", "Dx11Upscaler": "xess_12", "VulkanUpscaler": "xess"},
     "dlss": {"Dx12Upscaler": "dlss", "Dx11Upscaler": "dlss", "VulkanUpscaler": "dlss"},
 }
+HELIX_FSR = {"Dx12Upscaler": "ffx", "Dx11Upscaler": "ffx_12", "VulkanUpscaler": "ffx_12"}
 
 
 def t(en, ru):
@@ -231,7 +246,7 @@ def have(p):
 
 def packs_of(kind):
     # ANR FG's package has OptiScaler alone: FSR and XeSS come from OptiScaler's.
-    return ["opti", "anr"] if kind == "anr" else ["opti"]
+    return {"anr": ["opti", "anr"], "helix": ["helix"]}.get(kind, ["opti"])
 
 
 def unpack(pack, out):
@@ -272,6 +287,12 @@ def fetch(p, tell):
             raise ValueError(t("the file isn't the one expected (checksum)", "скачан не тот файл (контрольная сумма)"))
         out = os.path.join(tmp, "out")
         unpack(pack, out)
+        if "top" in it:  # a folder around it all, and parts not needed here
+            whole, out = os.path.join(out, it["top"]), os.path.join(tmp, "kept")
+            os.makedirs(out)
+            for n in it["keep"]:
+                if os.path.exists(os.path.join(whole, n)):
+                    os.rename(os.path.join(whole, n), os.path.join(out, n))
         if not all(os.path.exists(os.path.join(out, n)) for n in it["needs"]):
             raise ValueError(t("the archive isn't as expected", "в архиве не то, что ожидалось"))
         write(os.path.join(out, ".version"), it["version"])
@@ -299,7 +320,10 @@ def copy(src, dst):
 
 
 def settings(g):
-    v = {("Upscalers", k): x for k, x in UPSCALERS[g.get("upscaler") or best()].items()}
+    up, helix = g.get("upscaler") or best(), g.get("kind") == "helix"
+    v = {("Upscalers", k): x for k, x in (HELIX_FSR if helix and up == "fsr" else UPSCALERS[up]).items()}
+    if helix:
+        v["FrameGen", "FGInput"], v["FrameGen", "FGNvngxReplacement"] = "nvngxfg", "HelixSR-FG"
     v["Menu", "ShowFps"] = "true" if g.get("fps") else "auto"
     v["Menu", "FpsOverlayType"] = "2" if g.get("fps") else "auto"
     v["Libraries", "OptiDllPath"] = ".\\" + SUB
@@ -337,14 +361,20 @@ def put(g):
         raise ValueError(t("the names it could load as are taken by other files: ",
                            "имена, под которыми он мог бы загрузиться, заняты другими файлами: ") + ", ".join(want))
     try:
-        os.mkdir(os.path.join(d, SUB))
+        if g["kind"] != "helix":
+            os.mkdir(os.path.join(d, SUB))
         if g["kind"] == "anr":
             main, ini = os.path.join(anr, "game", "dxgi.dll"), os.path.join(anr, "game", INI)
             subprocess.run(["cp", "-R", "--reflink=auto", "--", os.path.join(anr, "game", SUB, "custom"),
                             os.path.join(d, SUB)], check=True)
+        elif g["kind"] == "helix":
+            src = os.path.join(pack_dir("helix"), "helixsr-scaler")
+            main, ini = os.path.join(src, "OptiScaler.dll"), os.path.join(src, INI)
+            subprocess.run(["cp", "-R", "--reflink=auto", "--", os.path.join(src, SUB), d], check=True)
+            shutil.rmtree(os.path.join(d, SUB, "custom", HELIX_SKIP), ignore_errors=True)
         else:
             main, ini = os.path.join(opti, "OptiScaler.dll"), os.path.join(opti, INI)
-        for n in sorted(os.listdir(opti)):
+        for n in sorted(os.listdir(opti)) if g["kind"] != "helix" else []:
             if (n.endswith(".dll") and n != "OptiScaler.dll") or n == "fakenvapi.ini":
                 copy(os.path.join(opti, n), os.path.join(d, SUB, n))
         write(os.path.join(d, INI), set_ini(read(ini), settings(g)))
@@ -466,7 +496,7 @@ def game_page(s, key, title, game):
     if st != "ok":
         need = sum(PACKS[p]["size"] for p in packs_of(kind) if have(p) != PACKS[p]["version"])
         size = t(f"{mb(need)} MB to download", f"Скачать {mb(need)} МБ") if need else t("Already downloaded", "Уже скачан")
-        items.append({"type": "button", "id": "install", "label": "OptiScaler" + (" + ANR FG" if kind == "anr" else ""),
+        items.append({"type": "button", "id": "install", "label": {"anr": "OptiScaler + ANR FG", "helix": "HelixSR"}.get(kind, "OptiScaler"),
                       "hint": size, "text": t("Install", "Установить")})
     else:
         if game.get("launch") == "pending":
@@ -483,12 +513,20 @@ def game_page(s, key, title, game):
                   "options": ([{"value": "dlss", "label": "DLSS"}] if nvidia() else []) +
                   [{"value": "fsr", "label": "FSR 4 / 3"}, {"value": "xess", "label": "XeSS"}],
                   "hint": t("What draws when DLSS is chosen in the game's settings", "Что будет работать, когда в настройках игры выбран DLSS")})
-    items.append({"type": "toggle", "id": "anr", "label": t("ANR frame generation", "Генерация кадров ANR"), "value": kind == "anr",
-                  "disabled": kind != "anr" and "dlssg" not in c["has"],
-                  "hint": t("A beta. In the game choose DLSS and frame generation 2×: more costs many real frames.",
-                            "Бета. В самой игре выберите DLSS и генерацию 2×: больше — заметно дороже.") if "dlssg" in c["has"] else
-                  t("The game has no DLSS frame generation", "В игре нет генерации кадров DLSS")})
-    if kind == "anr" and frames_on(key):
+    if kind != "opti" or "dlssg" in c["has"]:
+        items.append({"type": "choice", "id": "frames", "label": t("Frame generation", "Генерация кадров"),
+                      "value": "" if kind == "opti" else kind,
+                      "options": [{"value": "", "label": t("None", "Нет")}, {"value": "anr", "label": "ANR"},
+                                  {"value": "helix", "label": "HelixSR"}],
+                      "hint": {"opti": t("ANR or HelixSR in place of the game's DLSS one", "ANR или HelixSR вместо той, что у DLSS в игре"),
+                               "anr": t("A beta. In the game choose DLSS and frame generation 2×",
+                                        "Бета. В самой игре выберите DLSS и генерацию 2×"),
+                               "helix": t("Faster than ANR, draws at half size. In the game: DLSS and 2×",
+                                          "Быстрее ANR, но рисует в половинном размере. В игре: DLSS и 2×")}[kind]})
+    else:
+        items.append({"type": "info", "label": t("Frame generation", "Генерация кадров"),
+                      "value": t("the game has no DLSS one", "в игре нет генерации DLSS")})
+    if kind != "opti" and frames_on(key):
         items.append({"type": "text", "text": t("Frame generation is also on in the tab Frames: keep one of the two.",
                                                 "На вкладке «Кадры» тоже включена генерация: оставьте что-то одно.")})
     items.append({"type": "toggle", "id": "fps", "label": t("Counter in the corner", "Счётчик в углу"), "value": bool(g.get("fps")),
@@ -523,6 +561,8 @@ def hub(s):
                   "FSR 4 и XeSS в играх с DLSS и наоборот. Лицензия GPL-3.0."),
         "anr": t("Neural frame generation by Apex Compute, a beta. Closed, free of charge.",
                  "Нейросетевая генерация кадров от Apex Compute, бета. Закрытая, бесплатная."),
+        "helix": t("Frame generation by lonewolf0622, with its own FSR 4. Closed, free of charge.",
+                   "Генерация кадров от lonewolf0622 и своя версия FSR 4. Закрытая, бесплатная."),
     }
     for p, it in PACKS.items():
         items += [{"type": "header", "text": it["name"]}, {"type": "text", "text": about[p]}]
@@ -569,18 +609,18 @@ def answer(req):
         s["games"][key] = g
         save(s)
         out.update(launch=launch_of(key, g), toast=t("Removed", "Убрано"))
-    elif (op == "press" and iid == "install") or (op == "set" and iid in ("anr", "as", "upscaler", "fps", "exe")):
+    elif (op == "press" and iid == "install") or (op == "set" and iid in ("frames", "as", "upscaler", "fps", "exe")):
         g["title"] = title
         g.setdefault("kind", "opti")
-        if iid == "anr":
-            g["kind"] = "anr" if val else "opti"
+        if iid == "frames":
+            g["kind"] = val if val in ("anr", "helix") else "opti"
         elif op == "set":
             g[iid] = val
         if op == "set" and st and iid in ("upscaler", "fps"):
             p = os.path.join(g["dir"], INI)
             if st == "ok":
                 write(p, set_ini(read(p), settings(g)))
-        if iid == "install" or (st and iid in ("anr", "as")):
+        if iid == "install" or (st and iid in ("frames", "as")):
             c = looked(s, key, top(game.get("install_dir") or ""))
             if c["cheat"] or not c["exes"]:
                 return game_page(s, key, title, game)
