@@ -201,7 +201,7 @@ copied to your modules folder at start (modules run on the host).
 
 ## Trying it
 
-Four examples:
+Five examples:
 
 - `examples/modules/mangohud` lives in Modules (its common settings) and on
   Steam games' pages: on or off per game, the common settings or its own,
@@ -211,6 +211,10 @@ Four examples:
   own: HaqEngine, MAKO FG or lsfg-vk, downloaded from their authors' pages when asked
   (with a known checksum), per game: multiplier, the game's own FPS, quality,
   a counter.
+- `examples/modules/upscalers` puts OptiScaler (FSR 4 or XeSS in place of the
+  game's DLSS), and ANR frame generation with it, into a game's folder and
+  takes it out again; no file of the game is replaced. Long work goes on in a
+  process of its own, with its progress on the page.
 - `examples/modules/demo` shows every item and a game tab.
 - `examples/modules/system` is a settings section: Wi-Fi (NetworkManager:
   networks, connecting with a password, forgetting, turning the adapter off

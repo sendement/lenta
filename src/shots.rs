@@ -1124,6 +1124,60 @@ fn framegen_module() {
     wait(&mut h, &|a: &App| ready(a) && !a.launch.wants(&g.key));
 }
 
+/// Upscalers: its window, and its tab on a game's page.
+#[test]
+#[ignore]
+fn upscalers_module() {
+    use crate::app::Tab;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1280.0, 720.0]);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let ex = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/modules");
+    h.state_mut().mods = crate::ui::modules::Mods::load_from(vec![(only(&ex, "upscalers"), false)]);
+    let wait = |h: &mut Harness<'static, App>, w: &dyn Fn(&App) -> bool| {
+        for _ in 0..300 {
+            h.step();
+            if w(h.state()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("the module didn't answer");
+    };
+    h.state_mut().go(Page::Modules);
+    h.state_mut().handle(Action::Accept);
+    wait(&mut h, &|a: &App| {
+        a.mods.over.as_ref().is_some_and(|v| v.page.is_some() && !v.busy())
+    });
+    snap(&mut h, &dir, "upscalers-hub");
+    h.state_mut().handle(Action::Back);
+    let Some(key) = h.state().games.iter().find(|g| g.steam_appid.is_some()).map(|g| g.key.clone()) else {
+        return;
+    };
+    h.state_mut().go(Page::Home);
+    h.state_mut().open_game(key.clone());
+    let g = h.state().game_by_key(&key).unwrap().clone();
+    let tabs = h.state().tabs_of(&g);
+    let i = tabs.iter().position(|t| matches!(t, Tab::Module(_))).expect("its tab");
+    {
+        let v = h.state_mut().game.as_mut().unwrap();
+        v.tab = tabs[i];
+        v.focus = i + 1;
+    }
+    h.state_mut().handle(Action::Down);
+    let ready = |a: &App| a.mods.game.as_ref().is_some_and(|v| v.page.is_some() && !v.busy());
+    wait(&mut h, &ready);
+    settle(&mut h, 5);
+    snap(&mut h, &dir, "upscalers-game");
+    assert!(!h.state().launch.wants(&g.key), "nothing is put in by looking");
+}
+
 /// MangoHud: its hub in Modules (a window), its tab on a game's page;
 /// turned on for a game, the launcher keeps the game's start part.
 #[test]
