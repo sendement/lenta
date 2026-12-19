@@ -162,7 +162,16 @@ Steam keeps launch options in memory while it runs, so the first time lenta
 waits until Steam is closed, or restarts it when asked (`restart_steam`).
 The game's JSON carries `"launch": "none" | "pending" | "ready"` so the
 module can say so. When the last part goes, the word is taken out again.
-For now this is for Steam games (`"sources": ["steam"]`).
+Programs added to lenta itself (`"source": "own"`) are started by lenta, so
+there the change takes effect on the next start at once; what their own
+settings set for the same variable wins. Other launchers' games aren't
+reached yet: name the ones you can change in `sources`
+(`["steam", "own"]`).
+
+The game's JSON also has `"added"`: what your module adds to this game now
+(`{"env": {…}, "wrap": […]}`, or `{}`), so there is no need to keep it
+yourself. Without that field lenta is older and doesn't change the start of
+`own` games.
 
 ## A side panel of its own
 

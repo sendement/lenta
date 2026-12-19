@@ -247,7 +247,7 @@ impl App {
     }
 
     /// What a module is told about a game.
-    fn game_json(&self, g: &Game) -> Value {
+    fn game_json(&self, g: &Game, module: &str) -> Value {
         json!({
             "key": g.key,
             "title": g.title,
@@ -259,6 +259,7 @@ impl App {
             "prefix": g.prefix,
             "compat_tool": g.compat_id.and_then(|id| self.steam.mapping.get(&id).cloned()),
             "launch": self.launch_state(g),
+            "added": self.mod_added(&g.key, module),
         })
     }
 
@@ -275,6 +276,14 @@ impl App {
         }
     }
 
+    /// What this module adds to the game's start now ({}: nothing).
+    fn mod_added(&self, key: &str, module: &str) -> Value {
+        match self.launch.get(key).and_then(|s| s.parts.get(module)) {
+            Some(p) => json!({"env": p.env, "wrap": p.wrap}),
+            None => json!({}),
+        }
+    }
+
     /// A module changed a game's start.
     fn mod_launch(&mut self, module: &str, key: &str, part: Option<crate::launch::Part>) {
         self.launch.set_part(key, module, part);
@@ -284,12 +293,16 @@ impl App {
         };
         // The module sees the new state on its next question.
         let state = self.launch_state(&g);
+        let added = self.mod_added(key, module);
         for w in [Which::Page, Which::Over, Which::Game] {
             if let Some(v) = self.view_mut(w)
                 && v.game_key.as_deref() == Some(key)
                 && let Some(gj) = v.game.as_mut()
             {
                 gj["launch"] = json!(state);
+                if v.module == module {
+                    gj["added"] = added.clone();
+                }
                 // Its page was drawn with the old state: ask again.
                 v.fetch();
             }
@@ -908,7 +921,7 @@ impl App {
         if fresh {
             self.mods.game = Some(ModView::new(
                 &m.id,
-                Some((g.key.clone(), self.game_json(g))),
+                Some((g.key.clone(), self.game_json(g, &m.id))),
                 "game",
             ));
         }

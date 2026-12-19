@@ -666,6 +666,7 @@ impl App {
                         })
                         .collect()
                 })
+                .map(|c| crate::progs::with_parts(c, self.launch.get(&key)))
                 .collect();
             let title = g.title.clone();
             self.sfx.play(crate::sfx::Sound::Launch);

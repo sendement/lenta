@@ -330,6 +330,32 @@ pub fn without_steam_pads(mut v: Vec<String>, hidden: Option<&str>) -> Vec<Strin
     v
 }
 
+/// What modules add to the program's start: their environment before the
+/// program's own (which comes after and wins), their wrappers around it.
+pub fn with_parts(mut v: Vec<String>, start: Option<&crate::launch::Start>) -> Vec<String> {
+    let Some(s) = start.filter(|s| !s.parts.is_empty()) else {
+        return v;
+    };
+    if v.len() < 4 || v[0] != "env" {
+        return v;
+    }
+    // `env -C <folder> NAME=value… program…`
+    let at = (3..v.len())
+        .find(|i| !v[*i].contains('='))
+        .unwrap_or(v.len());
+    v.splice(
+        at..at,
+        s.parts.values().flat_map(|p| p.wrap.iter().cloned()),
+    );
+    let env = s.parts.values().flat_map(|p| &p.env);
+    v.splice(
+        3..3,
+        env.filter(|(k, _)| !k.is_empty() && !k.contains(['=', ' ']))
+            .map(|(k, x)| format!("{k}={x}")),
+    );
+    v
+}
+
 /// The same command with Wine drawing through Wayland itself (on a
 /// Wayland session): an installer's empty main window (Inno Setup's,
 /// white, behind its dialogs under X11) isn't shown then. Proton's builds
@@ -1202,6 +1228,52 @@ mod tests {
         let all = install_with(&set, |_| Err("code 1".into()), BTreeSet::new);
         assert_eq!(all, Err("code 1".into()));
         assert_eq!(install_with(&set, |_| Ok(()), BTreeSet::new), Ok(()));
+    }
+
+    #[test]
+    fn modules_parts_in_an_own_start() {
+        use crate::launch::{Part, Start};
+        let c = with_env(
+            command(
+                Path::new("/p"),
+                "/t/GE",
+                "/g/a=b.exe",
+                &["-x=1".into()],
+                "umu-1",
+            ),
+            "A=mine",
+            None,
+        );
+        assert_eq!(with_parts(c.clone(), None), c);
+        assert_eq!(with_parts(c.clone(), Some(&Start::default())), c);
+        let part = Part {
+            env: [
+                ("A".to_string(), "theirs".to_string()),
+                ("B".into(), "x y".into()),
+            ]
+            .into(),
+            wrap: vec!["mangohud".into()],
+        };
+        let mut s = Start::default();
+        s.parts.insert("m".into(), part);
+        assert_eq!(
+            with_parts(c, Some(&s)),
+            [
+                "env",
+                "-C",
+                "/p",
+                "A=theirs",
+                "B=x y",
+                "WINEPREFIX=/p",
+                "A=mine",
+                "GAMEID=umu-1",
+                "PROTONPATH=/t/GE",
+                "mangohud",
+                "umu-run",
+                "/g/a=b.exe",
+                "-x=1"
+            ]
+        );
     }
 
     #[test]
