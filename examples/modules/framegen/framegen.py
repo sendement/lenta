@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -84,6 +85,14 @@ def read_json(path):
 def load():
     s = read_json(STATE)
     s.setdefault("games", {})
+    for g in s["games"].values():
+        # Paused only while the game it was paused in runs.
+        if g.get("paused") and not os.path.exists(f"/proc/{g['paused']}"):
+            del g["paused"]
+            s["stale"] = True
+    if s.pop("stale", False):
+        save(s)
+        write_settings(s)
     return s
 
 
@@ -217,7 +226,7 @@ def write_settings(s):
     mako = ["# Written by lenta's frame generation module.", "version = 2", "", "[global]", "allow_fp16 = true"]
     for key, g in s["games"].items():
         g = {**DEFAULTS, **g}
-        name, on = profile_of(key), g["on"]
+        name, on = profile_of(key), g["on"] and not g.get("paused")
         if g["engine"] == "haq":
             mine += [f'[game."{name}"]',
                      f'mode = "{"quality" if g["quality"] == "high" else "battery"}"',
@@ -269,6 +278,37 @@ def measured(key):
         return None
     at, real, out = last[-1]
     return float(real), float(out), time.time() - int(at)
+
+
+def started(key):
+    """The multiplier HaqEngine's buffers were made for: it can't go higher till the next start."""
+    all_ = re.findall(r"^\d+ .*?swapchain \d+: \d+x\d+ .* gen generating \w+.*? (\d)x",
+                      read(os.path.join(LOGS, profile_of(key) + ".log")), re.M)
+    return int(all_[-1]) if all_ else None
+
+
+def pause(s, key, pid):
+    """Off and on again in the running game (`pid`), its next start untouched."""
+    g = s["games"][key]
+    if not pid:
+        g.pop("paused", None)
+    else:
+        g["paused"] = pid
+        # The next start must not find it paused: someone waits for the end.
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--until", str(pid)],
+                         start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def until(pid):
+    try:
+        fd = os.pidfd_open(pid)
+        select.select([fd], [], [])
+    except OSError:
+        pass
+    while os.path.exists(f"/proc/{pid}"):
+        time.sleep(0.2)
+    load()  # clears it
 
 
 # ---- pages ---------------------------------------------------------------
@@ -386,8 +426,39 @@ def game_page(s, key, title, game):
     return out
 
 
+def live(s, req):
+    """For a shell over a running game, found by its profile's name (it is in the
+    game's environment) and its process: what can be changed now. `state` is for a
+    switch: {"on", "mult"}."""
+    key = next((k for k in s["games"] if profile_of(k) == req.get("profile")), None)
+    if not key:
+        return {"items": []}
+    g, iid, val = s["games"][key], req.get("id"), req.get("value")
+    if req.get("op") == "set":
+        if iid == "run":
+            pause(s, key, 0 if val else req.get("pid"))
+        elif iid in ("mult", "cap", "quality", "overlay"):
+            g[iid] = val
+        save(s)
+        write_settings(s)
+    g = {**DEFAULTS, **g}
+    page = game_page(s, key, g.get("title"), None)
+    items = [i for i in page["items"] if i.get("id") in ("mult", "cap", "quality", "overlay") or i["type"] == "info"]
+    top = started(key) if g["engine"] == "haq" else None
+    for i in items:
+        if i.get("id") == "mult" and top:
+            i["options"] = [o for o in i["options"] if o["value"] <= max(top, g["mult"])]
+            i["hint"] = t("More: on the game's page, for its next start", "Больше — на странице игры, для следующего запуска")
+    run = {"type": "toggle", "id": "run", "label": t("Frame generation", "Генерация кадров"),
+           "value": not g.get("paused"), "hint": g.get("title") or ""}
+    return {"title": t("Frame generation", "Генерация кадров"), "items": [run] + items, "refresh": 3000,
+            "state": {"on": not g.get("paused"), "mult": min(g["mult"], top or g["mult"])}}
+
+
 def answer(req):
     s = load()
+    if req.get("page") == "live":
+        return live(s, req)
     op, page, iid, val = req.get("op"), req.get("page") or "main", req.get("id") or "", req.get("value")
     game = req.get("game")
     key = game["key"] if game else page[2:] if page.startswith("g:") else None
@@ -426,6 +497,8 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--fetch"]:
         RU = sys.argv[3:] == ["ru"]
         fetch(sys.argv[2])
+    elif sys.argv[1:2] == ["--until"]:
+        until(int(sys.argv[2]))
     else:
         ask = json.loads(sys.stdin.readline() or "{}")
         RU = ask.get("lang", os.environ.get("LENTA_LANG")) == "ru"
