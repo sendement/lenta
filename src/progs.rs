@@ -589,6 +589,46 @@ pub fn run_wait(argv: &[String]) -> Result<(), String> {
     }
 }
 
+/// Put these libraries in. winetricks drops the whole set at the first one
+/// that fails: the others then go one by one, and the error names only
+/// those that really didn't.
+pub fn install(t: &Tricks, verbs: &[String]) -> Result<(), String> {
+    install_with(
+        verbs,
+        |v| run_wait(&t.argv(v)),
+        || installed_verbs(t.prefix()),
+    )
+}
+
+fn install_with(
+    verbs: &[String],
+    run: impl Fn(&[String]) -> Result<(), String>,
+    have: impl Fn() -> BTreeSet<String>,
+) -> Result<(), String> {
+    let Err(first) = run(verbs) else {
+        return Ok(());
+    };
+    if verbs.len() < 2 {
+        return Err(first);
+    }
+    let failed: Vec<&str> = verbs
+        .iter()
+        .filter(|v| !have().contains(*v) && run(std::slice::from_ref(*v)).is_err())
+        .map(String::as_str)
+        .collect();
+    if failed.is_empty() {
+        Ok(())
+    } else if failed.len() == verbs.len() {
+        Err(first)
+    } else {
+        Err(format!(
+            "{}: {}",
+            crate::i18n::tr("tk_not_all"),
+            failed.join(", ")
+        ))
+    }
+}
+
 /// Make a prefix (or bring it up to date).
 /// (umu-run "" makes it and then says it found nothing to run: what
 /// counts is the prefix there afterwards.)
@@ -1102,6 +1142,47 @@ mod tests {
         let have = installed_verbs(&t);
         assert!(have.contains("vcrun2022") && have.contains("d3dx9") && !have.contains("xact"));
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// Real libraries into a throwaway prefix (LENTA_TRY_PREFIX) with the
+    /// Proton LENTA_TRY_PROTON; inside the Flatpak too.
+    #[test]
+    #[ignore]
+    fn real_libraries() {
+        let var = |k: &str| std::env::var(k).unwrap();
+        let t = Tricks::Prefix {
+            name: "try".into(),
+            path: var("LENTA_TRY_PREFIX").into(),
+            runner: var("LENTA_TRY_PROTON"),
+        };
+        let verbs: Vec<String> = var("LENTA_TRY_VERBS")
+            .split(' ')
+            .map(String::from)
+            .collect();
+        let r = install(&t, &verbs);
+        println!("{r:?}; in: {:?}", installed_verbs(t.prefix()));
+    }
+
+    #[test]
+    fn one_bad_library_spares_the_rest() {
+        let set: Vec<String> = ["a", "bad", "c"].map(String::from).to_vec();
+        let done = std::cell::RefCell::new(BTreeSet::new());
+        // As winetricks: in turn, up to the first failure.
+        let run = |v: &[String]| {
+            for x in v {
+                if x == "bad" {
+                    return Err("code 1".to_string());
+                }
+                done.borrow_mut().insert(x.clone());
+            }
+            Ok(())
+        };
+        let e = install_with(&set, run, || done.borrow().clone()).unwrap_err();
+        assert!(e.ends_with(": bad"), "{e}");
+        assert!(done.borrow().contains("c"));
+        let all = install_with(&set, |_| Err("code 1".into()), BTreeSet::new);
+        assert_eq!(all, Err("code 1".into()));
+        assert_eq!(install_with(&set, |_| Ok(()), BTreeSet::new), Ok(()));
     }
 
     #[test]

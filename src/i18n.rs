@@ -1133,6 +1133,7 @@ pub fn tr(key: &str) -> &'static str {
             "winetricks verbs, typed (vcrun2019 dxvk…)",
             "Названия для winetricks через пробел (vcrun2019 dxvk…)",
         ),
+        "tk_not_all" => ("The rest is in; failed", "Остальное поставлено; не удалось"),
         "tk_running" => ("winetricks is running", "работает winetricks"),
         "tk_vc_old" => (
             "Older Visual C++: 2005–2013",

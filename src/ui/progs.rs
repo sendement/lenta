@@ -644,7 +644,7 @@ impl App {
                     total: 0,
                     stage: "tk_running",
                 });
-                progs::run_wait(&t.argv(&verbs))?;
+                progs::install(&t, &verbs)?;
                 Ok(tr("tk_done").to_string())
             },
             |_, _| {},

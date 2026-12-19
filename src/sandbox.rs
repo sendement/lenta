@@ -76,8 +76,26 @@ pub fn host(cmd: std::process::Command) -> std::process::Command {
         }
     }
     c.arg(host_path(Path::new(cmd.get_program())))
-        .args(cmd.get_args());
+        .args(cmd.get_args().map(|a| match a.to_str() {
+            Some(s) => host_arg(s).into(),
+            None => a.to_os_string(),
+        }));
     c
+}
+
+/// An argument as the host knows it: a path, or `NAME=path` given to `env`
+/// (PROTONPATH, WINE…): the host's own /usr is under /run/host only in here.
+fn host_arg(a: &str) -> String {
+    let (name, path) = match a.split_once('=') {
+        Some((n, p)) if !n.contains('/') => (&a[..n.len() + 1], p),
+        _ => ("", a),
+    };
+    match path.strip_prefix("/run/host") {
+        Some(rest) if rest.starts_with("/usr/") || rest.starts_with("/etc/") => {
+            format!("{name}{rest}")
+        }
+        _ => a.to_string(),
+    }
 }
 
 /// The host's own folders as seen in here (host-os: /usr under /run/host).
@@ -117,4 +135,26 @@ pub fn has_program(name: &str) -> bool {
     }
     std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host_arg;
+
+    #[test]
+    fn arguments_for_the_host() {
+        for (is, want) in [
+            (
+                "PROTONPATH=/run/host/usr/share/steam/x",
+                "PROTONPATH=/usr/share/steam/x",
+            ),
+            ("/run/host/usr/bin/wine", "/usr/bin/wine"),
+            ("PROTONPATH=/home/u/GE", "PROTONPATH=/home/u/GE"),
+            ("/g/a=/run/host/usr/x", "/g/a=/run/host/usr/x"),
+            ("/run/host/share/x", "/run/host/share/x"),
+            ("-q", "-q"),
+        ] {
+            assert_eq!(host_arg(is), want);
+        }
+    }
 }
