@@ -41,6 +41,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.11.4" date="2026-12-19">
+      <description>
+        <ul>
+          <li>Pads the session hides (SDL_GAMECONTROLLER_IGNORE_DEVICES) are hidden from games started from the Flatpak too</li>
+          <li>When Steam's copies of pads are among them, own programs under Proton no longer get each press twice</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.11.3" date="2026-12-19">
       <description>
         <ul>

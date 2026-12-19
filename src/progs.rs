@@ -314,6 +314,22 @@ pub fn with_env(mut v: Vec<String>, env: &str, mods: Option<String>) -> Vec<Stri
     v
 }
 
+/// Steam makes copies of pads and gives them to every program, so each press
+/// comes twice. When the session hides them (pad-shell: their id is in
+/// SDL_GAMECONTROLLER_IGNORE_DEVICES), Proton is told too: it lets them in
+/// whatever that list says. Not for a set PROTON_NO_STEAMINPUT: the
+/// program's own environment comes after and wins.
+pub fn without_steam_pads(mut v: Vec<String>, hidden: Option<&str>) -> Vec<String> {
+    let hide = hidden.is_some_and(|h| {
+        h.split(',')
+            .any(|d| d.trim().eq_ignore_ascii_case("0x28de/0x11ff"))
+    });
+    if hide && v.iter().any(|a| a == "umu-run") {
+        v.splice(4..4, ["PROTON_NO_STEAMINPUT=1".to_string()]);
+    }
+    v
+}
+
 /// The same command with Wine drawing through Wayland itself (on a
 /// Wayland session): an installer's empty main window (Inno Setup's,
 /// white, behind its dialogs under X11) isn't shown then. Proton's builds
@@ -692,24 +708,27 @@ pub fn games() -> Vec<Game> {
                 installed,
                 compat_id: None,
                 install_dir: dir,
-                launch: vec![with_env(
-                    command(
-                        &p.prefix,
-                        &runner,
-                        &p.exe.display().to_string(),
-                        &split_args(&p.args),
-                        "umu-default",
+                launch: vec![without_steam_pads(
+                    with_env(
+                        command(
+                            &p.prefix,
+                            &runner,
+                            &p.exe.display().to_string(),
+                            &split_args(&p.args),
+                            "umu-default",
+                        ),
+                        // The user's own words last: they win.
+                        &shader_env(p.shader_gb)
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v} "))
+                            .chain([p.env.clone()])
+                            .collect::<String>(),
+                        crate::dllmods::overrides(&crate::dllmods::find(&crate::dllmods::dirs_of(
+                            None,
+                            Some(&p.exe),
+                        ))),
                     ),
-                    // The user's own words last: they win.
-                    &shader_env(p.shader_gb)
-                        .iter()
-                        .map(|(k, v)| format!("{k}={v} "))
-                        .chain([p.env.clone()])
-                        .collect::<String>(),
-                    crate::dllmods::overrides(&crate::dllmods::find(&crate::dllmods::dirs_of(
-                        None,
-                        Some(&p.exe),
-                    ))),
+                    std::env::var(crate::sandbox::HIDDEN_PADS).ok().as_deref(),
                 )],
             }
         })
@@ -1183,6 +1202,28 @@ mod tests {
         let all = install_with(&set, |_| Err("code 1".into()), BTreeSet::new);
         assert_eq!(all, Err("code 1".into()));
         assert_eq!(install_with(&set, |_| Ok(()), BTreeSet::new), Ok(()));
+    }
+
+    #[test]
+    fn steams_copies_of_pads() {
+        let c = |r| command(Path::new("/p"), r, "/g/x.exe", &[], "umu-1");
+        let hidden = Some("0x0b05/0x1b4c,0x28DE/0x11FF");
+        let v = without_steam_pads(c("/t/GE"), hidden);
+        assert_eq!(
+            &v[3..6],
+            ["WINEPREFIX=/p", "PROTON_NO_STEAMINPUT=1", "GAMEID=umu-1"]
+        );
+        // One's own comes after it: `env` takes the last.
+        let own = with_env(c("/t/GE"), "PROTON_NO_STEAMINPUT=0", None);
+        let own = without_steam_pads(own, hidden);
+        let at = |s: &str| own.iter().position(|x| x == s).unwrap();
+        assert!(at("PROTON_NO_STEAMINPUT=1") < at("PROTON_NO_STEAMINPUT=0"));
+        assert_eq!(without_steam_pads(c("wine"), hidden), c("wine"));
+        assert_eq!(
+            without_steam_pads(c("/t/GE"), Some("0x0b05/0x1b4c")),
+            c("/t/GE")
+        );
+        assert_eq!(without_steam_pads(c("/t/GE"), None), c("/t/GE"));
     }
 
     #[test]

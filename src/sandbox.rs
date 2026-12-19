@@ -55,6 +55,9 @@ pub fn fix_env() {
     unsafe { std::env::set_var("XDG_DATA_DIRS", dirs) };
 }
 
+/// Pads that programs are to leave alone, "0xvendor/0xproduct,…" (SDL).
+pub const HIDDEN_PADS: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
+
 /// A command run on the host instead (games, launchers and modules live
 /// there, not in the sandbox).
 pub fn host(cmd: std::process::Command) -> std::process::Command {
@@ -74,6 +77,13 @@ pub fn host(cmd: std::process::Command) -> std::process::Command {
             a.push(host_path(Path::new(v)).as_os_str());
             c.arg(a);
         }
+    }
+    // Pads that games are to leave alone (pad-shell hides the one it holds):
+    // what starts there has the session's environment, not ours.
+    if let Ok(v) = std::env::var(HIDDEN_PADS)
+        && !cmd.get_envs().any(|(k, _)| k == HIDDEN_PADS)
+    {
+        c.arg(format!("--env={HIDDEN_PADS}={v}"));
     }
     c.arg(host_path(Path::new(cmd.get_program())))
         .args(cmd.get_args().map(|a| match a.to_str() {
