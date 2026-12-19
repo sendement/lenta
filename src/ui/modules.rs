@@ -1103,7 +1103,8 @@ impl App {
                         v.follow = false;
                     }
                 }
-                v.scroll.min(max)
+                v.scroll = v.scroll.min(max);
+                v.scroll
             }
         };
         let mut act: Option<(usize, Act)> = None;
@@ -1719,8 +1720,16 @@ impl App {
                     )
             });
         match a {
-            Action::Up => v.step(false),
-            Action::Down => v.step(true),
+            Action::Up | Action::Down => {
+                let down = a == Action::Down;
+                v.step(down);
+                // Nothing more to choose that way: the rest of the page is
+                // only to be read (held to its ends when drawn).
+                if v.sel == sel && w != Which::Game {
+                    v.scroll = (v.scroll + if down { 120.0 } else { -120.0 }).max(0.0);
+                    v.follow = false;
+                }
+            }
             Action::Left if has_nav && !adjustable && v.stack.len() == 1 => v.side = true,
             Action::Left => self.view_act(w, sel, Act::Step(-1)),
             Action::Right => self.view_act(w, sel, Act::Step(1)),

@@ -1156,6 +1156,20 @@ fn upscalers_module() {
         a.mods.over.as_ref().is_some_and(|v| v.page.is_some() && !v.busy())
     });
     snap(&mut h, &dir, "upscalers-hub");
+    // Nothing to press there yet: ↓ still brings the end of the page, ↑ its start.
+    let at = |h: &Harness<'static, App>| h.state().mods.over.as_ref().unwrap().scroll;
+    for _ in 0..6 {
+        h.state_mut().handle(Action::Down);
+    }
+    settle(&mut h, 5);
+    snap(&mut h, &dir, "upscalers-hub-end");
+    let end = at(&h);
+    assert!(end > 0.0 && end < 600.0, "scrolled to {end}");
+    for _ in 0..6 {
+        h.state_mut().handle(Action::Up);
+    }
+    settle(&mut h, 5);
+    assert_eq!(at(&h), 0.0);
     h.state_mut().handle(Action::Back);
     let Some(key) = h.state().games.iter().find(|g| g.steam_appid.is_some()).map(|g| g.key.clone()) else {
         return;
