@@ -622,6 +622,10 @@ pub struct ModView {
     pub since: Instant,
     /// The module's own side panel (kept until it sends another).
     pub nav: Vec<NavItem>,
+    /// Its scroll, and the section last brought into view.
+    pub nav_scroll: f32,
+    pub nav_at: Option<usize>,
+    pub nav_follow: bool,
     /// The choice is in that panel.
     pub side: bool,
     /// Ask for the page again then (the module wants it fresh).
@@ -648,6 +652,9 @@ impl ModView {
             running: None,
             since: Instant::now(),
             nav: Vec::new(),
+            nav_scroll: 0.0,
+            nav_at: None,
+            nav_follow: false,
             side: false,
             refresh: None,
         };

@@ -135,6 +135,14 @@ fn source_name(g: &Game) -> String {
     format!("{:?}", g.source).to_lowercase()
 }
 
+/// A list's scroll that shows row `at`, and the ones beside it.
+pub(super) fn nav_want(now: f32, at: usize, step: f32, height: f32, max: f32) -> f32 {
+    let top = at as f32 * step;
+    now.max(top + step * 2.0 - height)
+        .min(top - step)
+        .clamp(0.0, max)
+}
+
 impl App {
     pub fn mod_cfg(&self, m: &Module) -> ModCfg {
         self.cfg.modules.get(&m.id).cloned().unwrap_or_default()
@@ -1416,16 +1424,47 @@ impl App {
         let p = ui.painter_at(r.expand(4.0));
         let row_h = 54.0;
         let root = v.stack.first().cloned().unwrap_or_default();
+        // More sections than fit: the list scrolls, by a wheel or a finger,
+        // and after the section chosen.
+        let step = row_h + 4.0;
+        let max = (v.nav.len() as f32 * step - 4.0 - r.height()).max(0.0);
+        let at = v.nav.iter().position(|n| n.page == root).unwrap_or(0);
+        if v.nav_at != Some(at) {
+            // At once when it is first shown.
+            if v.nav_at.is_none() {
+                v.nav_scroll = nav_want(0.0, at, step, r.height(), max);
+            }
+            v.nav_at = Some(at);
+            v.nav_follow = true;
+        }
+        if crate::touch::over(ui, r) {
+            let d = ui.input(|i| i.smooth_scroll_delta.y);
+            if d != 0.0 {
+                v.nav_scroll -= d;
+                v.nav_follow = false;
+            }
+        }
+        if v.nav_follow {
+            let want = nav_want(v.nav_scroll, at, step, r.height(), max);
+            let k = self.ease(12.0);
+            v.nav_scroll += (want - v.nav_scroll) * k;
+            if (want - v.nav_scroll).abs() < 0.5 {
+                v.nav_scroll = want;
+                v.nav_follow = false;
+            }
+        }
+        v.nav_scroll = v.nav_scroll.clamp(0.0, max);
+        let scroll = v.nav_scroll;
         let mut go = None;
         for (i, n) in v.nav.iter().enumerate() {
             let row = Rect::from_min_size(
-                pos2(r.left(), r.top() + i as f32 * (row_h + 4.0)),
+                pos2(r.left(), r.top() + i as f32 * step - scroll),
                 vec2(r.width(), row_h),
             );
-            if row.top() > r.bottom() {
-                break;
+            if row.bottom() < r.top() || row.top() > r.bottom() {
+                continue;
             }
-            let resp = ui.interact(row, Id::new(("mod_nav", w as u8, i)), Sense::click());
+            let resp = ui.interact(row.intersect(r), Id::new(("mod_nav", w as u8, i)), Sense::click());
             let current = n.page == root || (i == 0 && !v.nav.iter().any(|n| n.page == root));
             let on = focused && v.side && current;
             if current {
@@ -1473,6 +1512,15 @@ impl App {
             }
             if resp.clicked() {
                 go = Some(n.page.clone());
+            }
+        }
+        // There is more that way.
+        for (more, y, d) in [
+            (scroll > 1.0, r.top() + 2.0, -1.0),
+            (scroll < max - 1.0, r.bottom() - 2.0, 1.0),
+        ] {
+            if more {
+                widgets::more(&p, pos2(r.center().x, y - d * 8.0), d);
             }
         }
         if let Some(page) = go {

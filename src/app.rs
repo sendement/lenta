@@ -258,6 +258,11 @@ pub struct App {
     pub page: Page,
     pub side_focus: bool,
     pub side_sel: usize,
+    /// The side panel's scroll, the row last brought into view, and
+    /// whether it is still on its way there.
+    pub side_scroll: f32,
+    pub side_at: Option<usize>,
+    pub side_follow: bool,
     pub home: Ribbon,
     pub lib: Grid,
     pub sys: Grid,
@@ -396,6 +401,9 @@ impl App {
             page: Page::Home,
             side_focus: false,
             side_sel: 0,
+            side_scroll: 0.0,
+            side_at: None,
+            side_follow: false,
             home: Ribbon::default(),
             lib: Grid::default(),
             sys: Grid::default(),
@@ -1742,14 +1750,13 @@ impl eframe::App for App {
                 );
                 self.draw_status(ui, hints);
                 if self.game.is_none() {
-                    // Over the hints bar too: its veil reaches the bottom.
+                    // Over the hints bar too, down to the bottom.
                     self.draw_sidebar(
                         ui,
                         Rect::from_min_max(
                             full.min,
                             egui::pos2(full.left() + crate::ui::sidebar::EXPANDED, full.bottom()),
                         ),
-                        hints_h,
                     );
                 }
                 // Snow, hearts, bats, a rocket: over it all but the dialogs.

@@ -271,6 +271,19 @@ pub fn glyph(p: &Painter, left: Pos2, h: f32, b: Btn, g: Glyphs) -> f32 {
 }
 
 /// Hints along the bottom: glyph and words, right-aligned in `rect`.
+/// A small arrow: there is more of a list up (-1) or down (1) there.
+pub fn more(p: &Painter, c: Pos2, d: f32) {
+    p.circle_filled(c, 11.0, Color32::from_black_alpha(170));
+    p.add(egui::Shape::line(
+        vec![
+            c + vec2(-5.0, -2.5 * d),
+            c + vec2(0.0, 2.5 * d),
+            c + vec2(5.0, -2.5 * d),
+        ],
+        egui::Stroke::new(2.0, Color32::from_gray(220)),
+    ));
+}
+
 pub fn hints(p: &Painter, rect: Rect, items: &[(Btn, &str)], g: Glyphs) {
     let h = (rect.height() * 0.62).clamp(18.0, 30.0);
     let font = FontId::proportional(h * 0.62);

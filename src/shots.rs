@@ -796,6 +796,125 @@ fn cfg_dir() -> PathBuf {
 
 /// The System module: its own side panel (Wi-Fi, Bluetooth, About), pages
 /// asked again while shown. A dry run: it reads, changes nothing.
+/// The side panel down to the bottom, with a few sections and with many:
+/// those scroll, About and power stay.
+#[test]
+#[ignore]
+fn side_panel() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1280.0, 800.0]);
+    settle(&mut h, 5);
+    snap(&mut h, &dir, "side-few");
+    assert_eq!(h.state().side_scroll, 0.0);
+    let d = cfg_dir().join("modules-side");
+    for i in 0..9 {
+        let m = d.join(format!("m{i}"));
+        std::fs::create_dir_all(&m).unwrap();
+        let about = format!(r#"{{"id":"m{i}","name":"Module {i}","exec":["echo","{{}}"],"show":"section"}}"#);
+        std::fs::write(m.join("module.json"), about).unwrap();
+    }
+    h.state_mut().mods = crate::ui::modules::Mods::load_from(vec![(d, false)]);
+    assert_eq!(h.state().mods.list.len(), 9);
+    h.state_mut().go(Page::Home);
+    h.state_mut().handle(Action::View);
+    let pages = h.state().pages();
+    let settings = pages.iter().position(|p| *p == Page::Settings).unwrap();
+    for _ in 0..settings {
+        h.state_mut().handle(Action::Down);
+    }
+    snap(&mut h, &dir, "side-open");
+    assert_eq!(h.state().page, Page::Settings);
+    let end = h.state().side_scroll;
+    assert!(end > 50.0, "{end}");
+    // Down to About and power: the list stays where it is.
+    h.state_mut().handle(Action::Down);
+    h.state_mut().handle(Action::Down);
+    settle(&mut h, 10);
+    assert_eq!((h.state().side_sel, h.state().side_scroll), (pages.len(), end));
+    h.state_mut().handle(Action::Back);
+    snap(&mut h, &dir, "side-end");
+    h.event(egui::Event::PointerMoved(egui::pos2(38.0, 300.0)));
+    h.step();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 90.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Default::default(),
+    });
+    settle(&mut h, 20);
+    assert!(h.state().side_scroll < end - 50.0, "{} of {end}", h.state().side_scroll);
+    snap(&mut h, &dir, "side-wheel");
+}
+
+/// A module with more sections than fit: the panel scrolls after the choice,
+/// and by the wheel.
+#[test]
+#[ignore]
+fn many_sections() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1280.0, 720.0]);
+    settle(&mut h, 5);
+    let m = std::env::temp_dir().join(format!("lenta-many-{}", std::process::id())).join("many");
+    std::fs::create_dir_all(&m).unwrap();
+    std::fs::write(m.join("module.json"), r#"{"id":"many","name":"Many","exec":["python3","many.py"],"show":"section"}"#).unwrap();
+    std::fs::write(m.join("many.py"), r#"import json,sys
+q=json.loads(sys.stdin.readline())
+print(json.dumps({"title":q["page"],"items":[{"type":"info","label":"page","value":q["page"]}],
+  "nav":[{"page":f"s{i}","label":f"Section {i}","icon":"settings"} for i in range(23)]}))
+"#).unwrap();
+    h.state_mut().mods = crate::ui::modules::Mods::load_from(vec![(m.parent().unwrap().to_path_buf(), false)]);
+    assert_eq!(h.state().mods.list.len(), 1, "the module is read");
+    h.state_mut().go(Page::Module(0));
+    let shown = |h: &mut Harness<'static, App>, page: &str| {
+        for _ in 0..300 {
+            h.step();
+            let v = h.state().mods.page.as_ref();
+            if v.is_some_and(|v| v.page.is_some() && !v.busy() && !v.nav_follow && v.stack[0] == page) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("{page} isn't shown");
+    };
+    let scroll = |h: &Harness<'static, App>| h.state().mods.page.as_ref().unwrap().nav_scroll;
+    shown(&mut h, "main");
+    assert_eq!(scroll(&h), 0.0);
+    for _ in 0..15 {
+        h.state_mut().handle(Action::Down);
+    }
+    shown(&mut h, "s15");
+    let mid = scroll(&h);
+    assert!(mid > 100.0, "{mid}");
+    snap(&mut h, &dir, "many-mid");
+    for _ in 0..10 {
+        h.state_mut().handle(Action::Down);
+    }
+    shown(&mut h, "s22");
+    let end = scroll(&h);
+    assert!(end > mid);
+    snap(&mut h, &dir, "many-end");
+    // The wheel moves the list alone: the choice stays.
+    h.event(egui::Event::PointerMoved(egui::pos2(260.0, 400.0)));
+    h.step();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 300.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Default::default(),
+    });
+    settle(&mut h, 20);
+    let v = h.state().mods.page.as_ref().unwrap();
+    assert!(v.nav_scroll < end - 100.0, "{} of {end}", v.nav_scroll);
+    assert_eq!(v.stack[0], "s22");
+    snap(&mut h, &dir, "many-wheel");
+    for _ in 0..30 {
+        h.state_mut().handle(Action::Up);
+    }
+    shown(&mut h, "s0");
+    assert_eq!(scroll(&h), 0.0);
+    let _ = std::fs::remove_dir_all(m.parent().unwrap());
+}
+
 #[test]
 #[ignore]
 fn system_module() {
