@@ -1,0 +1,13 @@
+{
+  "id": "framegen",
+  "name": { "en": "Frame generation", "ru": "Генерация кадров" },
+  "description": {
+    "en": "Smoother picture in games: HaqEngine or MAKO draws frames between the real ones. On or off on each game's page.",
+    "ru": "Плавнее картинка в играх: HaqEngine или MAKO дорисовывает кадры между настоящими. Включается на странице каждой игры."
+  },
+  "version": "1.0",
+  "exec": ["python3", "framegen.py"],
+  "icon": "icon.png",
+  "show": "menu",
+  "game": { "label": { "en": "Frames", "ru": "Кадры" }, "installed_only": true, "sources": ["steam", "own"] }
+}

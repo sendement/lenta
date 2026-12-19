@@ -1059,6 +1059,71 @@ fn system_module() {
     assert_eq!(h.state().page, Page::Home);
 }
 
+/// Frame generation: its window, and its tab on a game's page with an
+/// engine there (an empty file: nothing is started here).
+#[test]
+#[ignore]
+fn framegen_module() {
+    use crate::app::Tab;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1280.0, 720.0]);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let ex = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/modules");
+    h.state_mut().mods = crate::ui::modules::Mods::load_from(vec![(only(&ex, "framegen"), false)]);
+    let engine = crate::modules::data_dir("framegen").join("engines/haq");
+    std::fs::create_dir_all(&engine).unwrap();
+    std::fs::write(engine.join("libhaqengine.so"), "").unwrap();
+    std::fs::write(engine.join(".version"), "0.2.2").unwrap();
+    let wait = |h: &mut Harness<'static, App>, w: &dyn Fn(&App) -> bool| {
+        for _ in 0..300 {
+            h.step();
+            if w(h.state()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("the module didn't answer");
+    };
+    h.state_mut().go(Page::Modules);
+    h.state_mut().handle(Action::Accept);
+    wait(&mut h, &|a: &App| {
+        a.mods.over.as_ref().is_some_and(|v| v.page.is_some() && !v.busy())
+    });
+    snap(&mut h, &dir, "framegen-hub");
+    h.state_mut().handle(Action::Back);
+    let Some(key) = h.state().games.iter().find(|g| g.steam_appid.is_some()).map(|g| g.key.clone()) else {
+        return;
+    };
+    h.state_mut().go(Page::Home);
+    h.state_mut().open_game(key.clone());
+    let g = h.state().game_by_key(&key).unwrap().clone();
+    let tabs = h.state().tabs_of(&g);
+    let i = tabs.iter().position(|t| matches!(t, Tab::Module(_))).expect("its tab");
+    {
+        let v = h.state_mut().game.as_mut().unwrap();
+        v.tab = tabs[i];
+        v.focus = i + 1;
+    }
+    h.state_mut().handle(Action::Down);
+    let ready = |a: &App| a.mods.game.as_ref().is_some_and(|v| v.page.is_some() && !v.busy());
+    wait(&mut h, &ready);
+    h.state_mut().handle(Action::Accept);
+    wait(&mut h, &|a: &App| ready(a) && a.launch.wants(&g.key));
+    let part = h.state().launch.get(&key).unwrap().parts["framegen"].clone();
+    assert_eq!(part.env["HAQENGINE"], "1");
+    settle(&mut h, 5);
+    snap(&mut h, &dir, "framegen-game");
+    h.state_mut().mods.game.as_mut().unwrap().sel = 0;
+    h.state_mut().handle(Action::Accept);
+    wait(&mut h, &|a: &App| ready(a) && !a.launch.wants(&g.key));
+}
+
 /// MangoHud: its hub in Modules (a window), its tab on a game's page;
 /// turned on for a game, the launcher keeps the game's start part.
 #[test]
