@@ -208,7 +208,7 @@ Four examples:
   a try-out on `vkcube`.
 
 - `examples/modules/framegen` is frame generation for Steam games and lenta's
-  own: HaqEngine or MAKO FG, downloaded from their authors' pages when asked
+  own: HaqEngine, MAKO FG or lsfg-vk, downloaded from their authors' pages when asked
   (with a known checksum), per game: multiplier, the game's own FPS, quality,
   a counter.
 - `examples/modules/demo` shows every item and a game tab.

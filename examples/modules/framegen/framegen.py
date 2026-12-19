@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""lenta module: frame generation. Two engines, both Vulkan layers that live
+"""lenta module: frame generation. Three engines, all Vulkan layers that live
 in a folder of their own and wake up only for the games they're told to:
 
 - HaqEngine (BSD-3-Clause), https://github.com/Enotherms/HaqEngine
 - MAKO Renderer (GPL-3.0-or-later) with the model "MAKO FG by Eugenio Segala"
   (CC BY-NC 4.0, its runtime is free for non-commercial use),
   https://github.com/eugeniosegala/MAKO
+- lsfg-vk (CC BY-NC-ND 4.0, so its files stay exactly as they came),
+  https://lsfg-vk.dev; needs the user's own Lossless Scaling from Steam
 
 Nothing of theirs is in this file or comes with it: the module downloads the
 authors' own release, a known version with a known checksum, when asked.
@@ -45,6 +47,12 @@ ENGINES = {
         "url": "https://github.com/eugeniosegala/MAKO/releases/download/render-v5.8.0/MAKO-Renderer-v5.8.0-linux.tar.xz",
         "sha256": "707459407811da50830a39b91afaaac9eda1bb3a36d5bfa4d1c82a94602dbfc0",
         "inside": "", "needs": "bin/mako-launch", "max": 5,
+    },
+    "lsfg": {
+        "name": "lsfg-vk", "version": "2.0.0", "size": 561348,
+        "url": "https://builds.lsfg-vk.dev/lsfg-vk-2.0.0.tar.xz",
+        "sha256": "08bdbdf373a111022df87dac7aa87e3b564bb841f961552e3ca85fea12b5aa74",
+        "inside": "", "needs": "lib/liblsfg-vk-layer.so", "max": 4,
     },
 }
 DEFAULTS = {"on": False, "engine": "haq", "mult": 2, "cap": 30, "quality": "normal", "overlay": False}
@@ -116,6 +124,23 @@ def installed(e):
     if not os.path.exists(os.path.join(home_of(e), ENGINES[e]["needs"])):
         return None
     return read(os.path.join(home_of(e), ".version")).strip() or None
+
+
+def lossless():
+    """The library lsfg-vk takes its model from: in Lossless Scaling, on its branch "lsfg-vk"."""
+    roots = [os.path.expanduser(p) for p in ("~/.local/share/Steam", "~/.steam/steam",
+                                             "~/.var/app/com.valvesoftware.Steam/.local/share/Steam")]
+    for root in list(roots):
+        roots += re.findall(r'"path"\s+"([^"]+)"', read(os.path.join(root, "steamapps", "libraryfolders.vdf")))
+    for root in roots:
+        dll = os.path.join(root, "steamapps", "common", "Lossless Scaling", "lsfg-vk.dll")
+        if os.path.exists(dll):
+            return dll
+    return None
+
+
+def ready(e):
+    return bool(installed(e)) and (e != "lsfg" or bool(lossless()))
 
 
 def progress_file(e):
@@ -221,9 +246,12 @@ def haq_conf():
 
 
 def write_settings(s):
-    """Both engines' files from the games' settings."""
+    """The engines' files from the games' settings."""
     mine = [BEGIN]
     mako = ["# Written by lenta's frame generation module.", "version = 2", "", "[global]", "allow_fp16 = true"]
+    lsfg = ["# Written by lenta's frame generation module.", "version = 2", "", "[global]", "allow_fp16 = true"]
+    if dll := lossless():
+        lsfg.append("dll = " + json.dumps(dll, ensure_ascii=False))
     for key, g in s["games"].items():
         g = {**DEFAULTS, **g}
         name, on = profile_of(key), g["on"] and not g.get("paused")
@@ -233,6 +261,11 @@ def write_settings(s):
                      f'multiplier = {int(g["mult"]) if on else 1}',
                      f'cap = {int(g["cap"]) if on else 0}',
                      f'overlay = {int(on and g["overlay"])}']
+        elif g["engine"] == "lsfg":
+            lsfg += ["", "[[profile]]", f'name = "{name}"', "active_in = []",
+                     f'multiplier = {int(g["mult"]) if on else 1}',
+                     f'flow_scale = {({"light": 0.6, "high": 1.0}).get(g["quality"], 0.8)}',
+                     f'performance_mode = {str(g["quality"] == "light").lower()}']
         else:
             mode = {"light": "performance", "high": "quality"}.get(g["quality"], "balanced")
             mako += ["", "[[profile]]", f'name = "{name}"', "active_in = []",
@@ -250,13 +283,14 @@ def write_settings(s):
     if new != old:
         write(haq_conf(), new)
     write(os.path.join(DATA, "mako.toml"), "\n".join(mako) + "\n")
+    write(os.path.join(DATA, "lsfg.toml"), "\n".join(lsfg) + "\n")
 
 
 def launch_of(key, g):
     """What lenta adds to the game's start ({"game": key} alone: nothing)."""
     g = {**DEFAULTS, **g}
     e = g["engine"]
-    if not g["on"] or not installed(e):
+    if not g["on"] or not ready(e):
         return {"game": key}
     if e == "haq":
         os.makedirs(LOGS, exist_ok=True)
@@ -265,6 +299,11 @@ def launch_of(key, g):
             "HAQENGINE_LOG": os.path.join(LOGS, profile_of(key) + ".log"),
             "VK_ADD_IMPLICIT_LAYER_PATH": os.path.join(home_of(e), "layers"),
             # Gamescope's layer would show only the newest frame.
+            "ENABLE_GAMESCOPE_WSI": "0"}}
+    if e == "lsfg":
+        return {"game": key, "wrap": [], "env": {
+            "LSFGVK_CONFIG": os.path.join(DATA, "lsfg.toml"), "LSFGVK_PROFILE": profile_of(key),
+            "VK_ADD_IMPLICIT_LAYER_PATH": os.path.join(home_of(e), "share", "vulkan", "implicit_layer.d"),
             "ENABLE_GAMESCOPE_WSI": "0"}}
     return {"game": key, "wrap": [os.path.join(home_of(e), "bin", "mako-launch")], "env": {
         "MAKO_CONFIG": os.path.join(DATA, "mako.toml"), "MAKO_PROFILE": profile_of(key)}}
@@ -325,8 +364,13 @@ def engine_items(e):
     if have != it["version"]:
         size = f"{it['size'] / 1e6:.1f}".replace(".", "," if RU else ".")
         items.append({"type": "button", "id": "fetch-" + e, "label": f"{it['name']} {it['version']}",
-                      "hint": t(f"{size} MB from the author's page on GitHub", f"{size} МБ со страницы автора на GitHub"),
+                      "hint": t(f"{size} MB from the author's page", f"{size} МБ со страницы автора"),
                       "text": t("Update", "Обновить") if have else t("Download", "Скачать")})
+    if e == "lsfg" and not lossless():
+        items.append({"type": "text", "text": t(
+            "It needs Lossless Scaling, bought and installed in Steam: in its properties, under Betas, choose the branch lsfg-vk.",
+            "Нужна Lossless Scaling, купленная и установленная в Steam: в её свойствах, в разделе «Бета-версии», "
+            "выберите ветку lsfg-vk.")})
     return items
 
 
@@ -342,6 +386,9 @@ def hub(s):
                   "non-commercial use.",
                   "MAKO FG by Eugenio Segala. Тяжелее, некоторые игры с ним зависают. GPL, модель — для "
                   "некоммерческого использования."),
+        "lsfg": t("The model of Lossless Scaling, by PancakeTAS. Some games freeze with it. For non-commercial use.",
+                  "Модель из Lossless Scaling, автор PancakeTAS. Некоторые игры с ним зависают. Для некоммерческого "
+                  "использования."),
     }
     for e, it in ENGINES.items():
         items += [{"type": "header", "text": it["name"]}, {"type": "text", "text": about[e]}]
@@ -369,7 +416,7 @@ def hub(s):
 def game_page(s, key, title, game):
     g = {**DEFAULTS, **s["games"].get(key, {})}
     e, on = g["engine"], g["on"]
-    it, have = ENGINES[e], installed(e)
+    it, have = ENGINES[e], ready(e)
     out = {"title": title}
     if game and game.get("source") == "own" and "added" not in game:
         return {**out, "items": [{"type": "text", "text": t(
@@ -387,8 +434,8 @@ def game_page(s, key, title, game):
                    "text": t("Restart", "Перезапустить")}]
     items.append({"type": "choice", "id": "engine", "label": t("Engine", "Движок"), "value": e,
                   "options": [{"value": k, "label": v["name"]} for k, v in ENGINES.items()],
-                  "hint": t("Some games freeze with MAKO FG. If so, choose HaqEngine.",
-                            "Некоторые игры с MAKO FG зависают. Тогда выберите HaqEngine.") if e == "mako" else
+                  "hint": t(f"Some games freeze with {it['name']}. If so, choose HaqEngine.",
+                            f"Некоторые игры с {it['name']} зависают. Тогда выберите HaqEngine.") if e != "haq" else
                   t("Light, a good first choice", "Лёгкий, с него лучше начать")})
     items += engine_items(e)
     if "at" in progress(e):
@@ -396,7 +443,8 @@ def game_page(s, key, title, game):
     if have:
         items += [
             {"type": "choice", "id": "mult", "label": t("Multiplier", "Множитель"), "value": g["mult"],
-             "hint": t("Less: at once. More: from the game's next start.", "Меньше — сразу, больше — со следующего запуска игры"),
+             "hint": t("Changes at once", "Меняется сразу") if e == "lsfg" else
+             t("Less: at once. More: from the game's next start.", "Меньше — сразу, больше — со следующего запуска игры"),
              "options": [{"value": m, "label": f"{m}×"} for m in range(2, it["max"] + 1)]},
             {"type": "choice", "id": "cap", "label": t("The game's own FPS", "Настоящих FPS"), "value": g["cap"],
              "options": [{"value": c, "label": str(c) if c else t("No limit", "Без ограничения")} for c in CAPS],
@@ -404,12 +452,20 @@ def game_page(s, key, title, game):
                        f"На экране будет {g['cap'] * g['mult']}. Игра должна держать свои без просадок.") if g["cap"] else
              t("Without a limit motion is less even", "Без ограничения движение менее ровное")},
             {"type": "choice", "id": "quality", "label": t("Quality", "Качество"), "value": g["quality"],
-             "options": ([{"value": "light", "label": t("Light", "Лёгкое")}] if e == "mako" else []) +
+             "options": ([{"value": "light", "label": t("Light", "Лёгкое")}] if e != "haq" else []) +
              [{"value": "normal", "label": t("Normal", "Обычное")}, {"value": "high", "label": t("High", "Высокое")}],
              "hint": t("High costs the graphics more", "Высокое сильнее нагружает видеокарту")},
             {"type": "toggle", "id": "overlay", "label": t("Counter in the corner", "Счётчик в углу"),
              "value": g["overlay"], "hint": t("Real frames and those shown", "Сколько кадров настоящих и сколько на экране")},
         ]
+        if e == "lsfg":
+            # No counter and no limit of its own: the screen sets the pace.
+            items = [i for i in items if i.get("id") not in ("cap", "overlay")]
+            items.append({"type": "text", "text": t(
+                "The pace is the screen's: at 120 Hz and 2× the game draws 60 of its own, at 60 Hz it draws 30. "
+                "It must hold them without dips.",
+                "Темп задаёт экран: при 120 Гц и 2× игра рисует 60 своих кадров, при 60 Гц — 30. "
+                "Она должна держать их без просадок.")})
         m = measured(key) if on and e == "haq" else None
         if m:
             now = m[2] < 25
