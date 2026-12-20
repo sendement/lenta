@@ -41,6 +41,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.13.0" date="2026-12-20">
+      <description>
+        <ul>
+          <li>Two new example modules: Frame generation (HaqEngine, MAKO, lsfg-vk) and Upscalers (OptiScaler, ANR, HelixSR), set for each game on its page</li>
+          <li>A module's page scrolls with the pad where nothing is left to choose</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.12.0" date="2026-12-19">
       <description>
         <ul>

@@ -325,7 +325,10 @@ removing a package takes its section away. In **Modules** each can be turned
 off and shown as a section or only there. See [docs/modules.md](docs/modules.md)
 and the examples: `examples/modules/system` (Wi-Fi, Bluetooth and About, with
 a side panel of its own), `examples/modules/mangohud` (common settings in
-Modules, each game's own on its page, applied to the game's start) and
+Modules, each game's own on its page, applied to the game's start),
+`examples/modules/framegen` (frame generation for a game: HaqEngine, MAKO or
+lsfg-vk), `examples/modules/upscalers` (OptiScaler with FSR 4 or XeSS in place
+of a game's DLSS, frame generation by ANR or HelixSR) and
 `examples/modules/demo` (every kind of item and a game tab).
 
 ## Controls
