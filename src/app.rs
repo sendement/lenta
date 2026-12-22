@@ -630,6 +630,7 @@ impl App {
             self.store.forget_achievements();
             // The games' ids may be known only now.
             self.story_of.2 = usize::MAX;
+            self.saves_clock();
             if s_last {
                 self.hub_exchange();
             }

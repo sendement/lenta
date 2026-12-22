@@ -55,6 +55,8 @@ pub enum S {
     FilePortal,
     GroupModTabs,
     HubProtons,
+    SavesEvery,
+    SavesKeep,
     TrophyBadges,
     AchNotify,
     AchBanner,
@@ -144,6 +146,9 @@ const ROWS: &[Row] = &[
     Row::Item(S::GroupModTabs),
     Row::Item(S::Rescan),
     Row::Item(S::Base),
+    Row::Head("s_saves"),
+    Row::Item(S::SavesEvery),
+    Row::Item(S::SavesKeep),
     Row::Head("s_hub"),
     Row::Item(S::Hub),
     Row::Item(S::HubProfile),
@@ -277,6 +282,8 @@ fn label(s: S) -> &'static str {
         S::FilePortal => "fp_portal",
         S::GroupModTabs => "mod_group_set",
         S::HubProtons => "kit_protons",
+        S::SavesEvery => "saves_every",
+        S::SavesKeep => "saves_keep",
         S::TrophyBadges => "ach_badges",
         S::AchNotify => "ach_notify",
         S::AchBanner => "ach_banner",
@@ -395,6 +402,8 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
                 d,
             )
         }
+        S::SavesEvery => c.saves_every = cycle(&crate::ui::saves::EVERY, c.saves_every, d),
+        S::SavesKeep => c.saves_keep = cycle(&crate::ui::saves::KEEP, c.saves_keep, d),
         S::BannerSize => c.banner_size = cycle(&[80, 100, 125, 150], c.banner_size, d),
         S::AchVolume => c.ach_volume = cycle(&[0, 30, 60, 100], c.ach_volume, d),
         S::Festive => {
@@ -468,6 +477,16 @@ fn choice_text(c: &Config, s: S) -> &'static str {
                 30 => "30%",
                 100 => "100%",
                 _ => "60%",
+            };
+        }
+        S::SavesEvery => return crate::ui::saves::every_text(c.saves_every),
+        S::SavesKeep => {
+            return match c.saves_keep {
+                5 => "5",
+                10 => "10",
+                50 => "50",
+                100 => "100",
+                _ => "20",
             };
         }
         S::BannerSize => {

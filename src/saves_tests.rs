@@ -154,3 +154,82 @@ fn not_kept_for_ever() {
     assert_eq!(left.len(), KEEP + 1);
     assert_eq!(tips(&left).len(), 2);
 }
+
+fn old(p: &Path, ago: u64) {
+    let f = std::fs::File::options().append(true).open(p).unwrap();
+    f.set_modified(SystemTime::now() - Duration::from_secs(ago)).unwrap();
+}
+
+#[test]
+fn copied_once_and_kept() {
+    let t = tmp("copies");
+    let w = game(&t.0);
+    let (dir, st) = (t.0.join("copies"), State::default());
+    let f = w.bases[0].join("Saves/one");
+    let made = |mark: &str| copy_of(&dir, &w, &st, &collect(&w, &["game/Saves".to_string()]), mark);
+    write(f.clone(), "1");
+    // Written this moment: not yet.
+    assert!(made("").is_err());
+    old(&f, 60);
+    assert_eq!(made(""), Ok(Copied::New));
+    assert_eq!(made(""), Ok(Copied::Same));
+    // Touched, with the same in it.
+    old(&f, 30);
+    assert_eq!(made(""), Ok(Copied::Same));
+    // By hand: the same one, kept from now on.
+    assert_eq!(made(KEPT), Ok(Copied::New));
+    let all = versions(&dir);
+    assert_eq!((all.len(), all[0].mark.as_str()), (1, KEPT));
+    write(f.clone(), "2");
+    old(&f, 20);
+    assert_eq!(made(UNDO), Ok(Copied::New));
+    assert_eq!(versions(&dir)[1].mark, UNDO);
+}
+
+#[test]
+fn which_copies_go() {
+    let v = |time: u64, mark: &str| Version { id: time.to_string(), time, zip: 1, mark: mark.into(), ..Default::default() };
+    const DAY: u64 = 86400;
+    // Twelve days ago to today, three a day, the very first one kept.
+    let mut all: Vec<Version> = (1..=12).flat_map(|d| (0..3).map(move |n| v(d * DAY + n * 60, ""))).collect();
+    all[0].mark = KEPT.into();
+    let go = extra(&all, 4);
+    let left: Vec<u64> = all.iter().filter(|v| !go.contains(&v.id)).map(|v| v.time).collect();
+    let last = |d: u64| d * DAY + 120;
+    // Four of the last, then one a day.
+    let mut want = vec![DAY];
+    want.extend((5..=10).map(last));
+    want.extend([last(11), 12 * DAY, 12 * DAY + 60, last(12)]);
+    assert_eq!(left, want);
+    // No room: the last three stay whatever they take.
+    for v in &mut all {
+        v.zip = ROOM;
+    }
+    assert_eq!(all.len() - extra(&all, 4).len(), 4);
+}
+
+#[test]
+fn whose_turn_it_is() {
+    let t = tmp("turns");
+    let mut turns = Turns::default();
+    let on: HashSet<String> = ["g".to_string()].into();
+    let mut at = |s: u64, on: &HashSet<String>, every: u32, ok: bool| {
+        let now = Duration::from_secs(s);
+        let due = turns.due(now, on, |_| Some(game(&t.0)), |_| every);
+        if ok {
+            due.iter().for_each(|(k, _)| turns.done(k, now));
+        }
+        due.len()
+    };
+    assert_eq!(at(0, &on, 5, false), 1);
+    // Not made: again.
+    assert_eq!(at(10, &on, 5, true), 1);
+    assert_eq!(at(300, &on, 5, true), 0);
+    assert_eq!(at(310, &on, 5, true), 1);
+    // Another interval at once; none at all.
+    assert_eq!(at(400, &on, 1, true), 1);
+    assert_eq!(at(9000, &on, 0, true), 0);
+    // Closed: the last one, once.
+    assert_eq!(at(9010, &HashSet::new(), 5, true), 1);
+    assert_eq!(at(9020, &HashSet::new(), 5, true), 0);
+}

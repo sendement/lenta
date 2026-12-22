@@ -2643,8 +2643,30 @@ fn hub_meets() {
     let all = vec![v("2", &crate::hub::local().device, 900), v("1", "rog-ally", 7200)];
     let place = "game/b1/Saved/SaveGames/7".to_string();
     h.state_mut().modals.choose = None;
-    h.state_mut().saves_open(w.clone(), Ok(all.clone()), vec![place], Default::default());
+    let saved = |v: &crate::saves::Version, hub, hash: &str, mark: &str| crate::saves::Saved {
+        v: crate::saves::Version { hash: hash.into(), mark: mark.into(), ..v.clone() },
+        hub,
+    };
+    let book = crate::saves::Book {
+        list: vec![
+            saved(&all[0], false, "now", ""),
+            saved(&v("3", "here", 1800), false, "x", crate::saves::UNDO),
+            saved(&v("4", "here", 5400), false, "y", crate::saves::KEPT),
+            saved(&all[1], true, "z", ""),
+        ],
+        now: "now".into(),
+        places: vec![place],
+        hub: Some(Ok(())),
+        ..Default::default()
+    };
+    h.state_mut().saves_open(&g.key, w.clone(), book.clone());
     snap(&mut h, &dir, "saves-menu");
+    h.state_mut().modals.choose = None;
+    h.state_mut().saves_list(g.key.clone(), w.clone(), book.clone());
+    snap(&mut h, &dir, "saves-list");
+    h.state_mut().modals.choose = None;
+    h.state_mut().saves_one(g.key.clone(), w.clone(), book.list[1].clone());
+    snap(&mut h, &dir, "saves-one");
     h.state_mut().modals.choose = None;
     h.state_mut().saves_apart(w.clone(), "2".into(), all.into_iter().rev().collect(), None);
     snap(&mut h, &dir, "saves-apart");
@@ -2978,6 +3000,98 @@ fn saves_travel() {
     saves::forget(&what("aa").prefix);
     assert!(go(saves::before(&what("aa"))));
     assert_eq!(has("aa"), "newest");
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
+/// The copies of this device, without a hub and with one, gone back to.
+///   cargo test saves_copies -- --ignored --nocapture
+#[test]
+#[ignore]
+fn saves_copies() {
+    use crate::hub::{self, Local};
+    use crate::saves::{self, Before, Copied, KEPT, What};
+    let tmp = std::env::temp_dir().join(format!("lenta-copies-{}", std::process::id()));
+    unsafe {
+        std::env::remove_var("LENTA_DRY_RUN");
+        std::env::set_var("LENTA_DATA", tmp.join("data"));
+    }
+    let w = What {
+        id: "app7".into(),
+        title: "G".into(),
+        appid: Some(7),
+        prefix: tmp.join("pfx"),
+        bases: vec![tmp.join("G")],
+    };
+    let ach = tmp.join("pfx/drive_c/users/steamuser/AppData/Roaming/GSE Saves/7/achievements.json");
+    std::fs::create_dir_all(ach.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(tmp.join("G/Saves")).unwrap();
+    std::fs::create_dir_all(tmp.join("data/base")).unwrap();
+    std::fs::write(tmp.join("data/base/saves.json"), br#"{"ids":{"7":["game/Saves"]},"names":{}}"#).unwrap();
+    let mut ago = 5000;
+    let mut write = |f: &std::path::Path, s: &str| {
+        ago -= 100;
+        std::fs::write(f, s).unwrap();
+        let f = std::fs::File::options().append(true).open(f).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(ago)).unwrap();
+    };
+    let sav = tmp.join("G/Saves/1.sav");
+    let has = || std::fs::read_to_string(&sav).unwrap();
+    assert_eq!(saves::copy(&w, "", 20), Ok(Copied::Nothing));
+    write(&sav, "one");
+    write(&ach, "{}");
+    assert_eq!(saves::copy(&w, "", 20), Ok(Copied::New));
+    write(&sav, "two");
+    write(&ach, "earned");
+    // Not copied before going back: it is then.
+    let b = saves::book(&w);
+    assert_eq!((b.list.len(), b.hub.is_none()), (1, true));
+    saves::restore(&w, &b.list[0], 20).unwrap();
+    assert_eq!((has().as_str(), std::fs::read_to_string(&ach).unwrap().as_str()), ("one", "earned"));
+    let b = saves::book(&w);
+    assert_eq!(b.list.len(), 2);
+    let two = b.list.iter().find(|s| s.v.mark == saves::UNDO).unwrap();
+    saves::restore(&w, two, 20).unwrap();
+    assert_eq!(has(), "two");
+
+    // With a hub: what was gone back to is the latest for it as well,
+    // though it had it long ago; also when it was away then.
+    let root = hub::prepare(&tmp).unwrap();
+    let p = hub::new_profile(&root, "P").unwrap();
+    hub::set_local(Local { folder: root.clone(), device: "aa".into(), profile: p.id.clone(), first: p.id.clone(), ..Default::default() })
+        .unwrap();
+    let stays = |what: &str| {
+        assert!(matches!(saves::before(&w), Ok(Before::Go(None))));
+        assert_eq!(has(), what);
+    };
+    stays("two");
+    for (n, away) in [("three", false), ("four", true)] {
+        let was = has();
+        write(&sav, n);
+        saves::after(&w).unwrap();
+        let old = |b: &saves::Book, t: &str| b.list.iter().find(|s| s.v.files.iter().any(|f| f.path.ends_with("1.sav") && f.size == t.len() as u64)).cloned();
+        let b = saves::book(&w);
+        // By hand: also what the hub has already.
+        assert_eq!(saves::copy(&w, KEPT, 20), Ok(Copied::New));
+        let to = old(&b, &was).unwrap();
+        let gone = tmp.join("gone");
+        if away {
+            std::fs::rename(&root, &gone).unwrap();
+        }
+        let r = saves::restore(&w, &to, 20);
+        if away {
+            std::fs::rename(&gone, &root).unwrap();
+        }
+        r.unwrap();
+        let now = has();
+        assert_ne!(now, n);
+        stays(&now);
+    }
+    // Deleted, kept for good or not.
+    let b = saves::book(&w);
+    let s = b.list.iter().find(|s| !s.hub).unwrap();
+    saves::keep_copy(&w, s, true).unwrap();
+    saves::drop_copy(&w, s).unwrap();
+    assert!(saves::book(&w).list.iter().all(|x| x.hub || x.v.id != s.v.id));
     std::fs::remove_dir_all(tmp).unwrap();
 }
 

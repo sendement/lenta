@@ -129,6 +129,12 @@ pub struct State {
     pub off: bool,
     /// The user was asked where they are.
     pub asked: bool,
+    /// An earlier copy was put here while the hub was away: it is new to
+    /// it, though the same is among the old ones.
+    pub back: bool,
+    /// Minutes between the copies while it runs (0: none; not said: as in
+    /// Settings).
+    pub every: Option<u32>,
 }
 
 type States = BTreeMap<String, State>;
@@ -496,6 +502,9 @@ pub struct Version {
     /// Where the user said they are.
     pub rules: Vec<String>,
     pub files: Vec<File>,
+    /// Of this device's own copies: KEPT, UNDO or nothing.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
 }
 
 impl Version {
@@ -592,6 +601,7 @@ fn give(
             zip: zip.metadata().map_err(say)?.len(),
             rules: st.rules.clone(),
             files: list,
+            mark: String::new(),
         };
         hub::write(&dir.join(format!("{id}.json")), &v)?;
         Ok(v)
@@ -649,14 +659,17 @@ fn place(w: &What, base: &Path, path: &str) -> Option<PathBuf> {
     Some(at)
 }
 
-fn before_dir(w: &What) -> PathBuf {
-    // Unit tests keep out of the user's folder.
-    let data = if cfg!(test) && std::env::var_os("LENTA_DATA").is_none() {
+/// Unit tests keep out of the user's folder.
+fn data() -> PathBuf {
+    if cfg!(test) && std::env::var_os("LENTA_DATA").is_none() {
         std::env::temp_dir().join("lenta-test-data")
     } else {
         crate::progs::data_dir()
-    };
-    data.join("saves-before").join(format!("{:016x}", crate::net::hash(&w.key())))
+    }
+}
+
+fn before_dir(w: &What) -> PathBuf {
+    data().join("saves-before").join(format!("{:016x}", crate::net::hash(&w.key())))
 }
 
 /// Put the version (none: no saves at all) in the place of what is here.
@@ -782,7 +795,7 @@ fn settle(w: &What, h: &mut Here, rules: &[String], seen: Option<Vec<String>>) -
     let all = versions(&h.dir);
     let same = |v: &&Version| v.hash == now;
     let v = match all.iter().find(|v| v.id == h.st.base && v.hash == now).or(all.iter().rev().find(same)) {
-        Some(v) if seen.is_none() => v.clone(),
+        Some(v) if seen.is_none() && (!h.st.back || v.id == h.st.base) => v.clone(),
         _ => {
             // After the one it was, should that be known here.
             let was = all.iter().filter(|v| v.id == h.st.base);
@@ -796,6 +809,7 @@ fn settle(w: &What, h: &mut Here, rules: &[String], seen: Option<Vec<String>>) -
         }
     };
     h.st.base = v.id.clone();
+    h.st.back = false;
     h.st.hash = now;
     let s = h.st.clone();
     set_state(w, |x| *x = s)?;
@@ -807,6 +821,7 @@ fn go_on(w: &What, h: &mut Here, rules: &[String], v: Option<&Version>) -> Resul
     take(&h.dir, w, rules, v)?;
     h.st.profile = h.who.clone();
     h.st.base = v.map(|v| v.id.clone()).unwrap_or_default();
+    h.st.back = false;
     h.st.hash = hash(&look(&collect(w, rules))?);
     let s = h.st.clone();
     set_state(w, |x| *x = s)
@@ -951,6 +966,340 @@ pub fn places(w: &What) -> Vec<String> {
         .collect();
     dirs.dedup();
     dirs
+}
+
+// --------------------------------------------------- copies on this device
+
+/// Kept till the user deletes it.
+pub const KEPT: &str = "kept";
+/// Made before another was put in its place.
+pub const UNDO: &str = "undo";
+/// All the copies of one game that go by themselves.
+const ROOM: u64 = 2 << 30;
+/// Beyond the number kept: the last one of each of so many days.
+const DAYS: usize = 7;
+const HERE: &str = "here";
+
+/// ~/.local/share/lenta/saves-copies/<own|profile>/<game>: no hub is
+/// needed for these.
+fn copies_dir(w: &What, l: &hub::Local, who: &str) -> PathBuf {
+    let who = if l.profile.is_empty() || who.is_empty() || who == l.first { "own" } else { who };
+    data().join("saves-copies").join(who).join(&w.id)
+}
+
+fn my_copies(w: &What) -> PathBuf {
+    let l = hub::local();
+    copies_dir(w, &l, &l.profile)
+}
+
+/// Where its saves are, the hub's word taken when it is there.
+fn rules_now(w: &What, st: &State) -> (Vec<String>, bool) {
+    let mut there = versions(&my_copies(w));
+    let mut hubs = history(w).unwrap_or_default();
+    hubs.reverse();
+    there.extend(hubs);
+    rules(w, st, &there)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Copied {
+    New,
+    /// There is one just like this.
+    Same,
+    /// No saves, or it isn't known where they are.
+    Nothing,
+}
+
+/// A copy of the saves as they are, by its `mark`; `keep` of the ones made
+/// by themselves stay.
+pub fn copy(w: &What, mark: &str, keep: usize) -> Result<Copied, String> {
+    let _one = BUSY.lock().unwrap();
+    copy_now(w, mark, keep)
+}
+
+fn copy_now(w: &What, mark: &str, keep: usize) -> Result<Copied, String> {
+    let (l, st) = (hub::local(), state(w));
+    let who = if st.profile.is_empty() { l.first.clone() } else { st.profile.clone() };
+    let dir = copies_dir(w, &l, &who);
+    let (r, _) = rules_now(w, &st);
+    // The game may be writing them this very moment.
+    let mut tries = 0;
+    let v = loop {
+        let files = collect(w, &r);
+        if files.is_empty() {
+            return Ok(Copied::Nothing);
+        }
+        let made = copy_of(&dir, w, &st, &files, mark);
+        match made {
+            Err(_) if tries < 4 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            r => break r?,
+        }
+    };
+    if v == Copied::New {
+        thin(&dir, keep);
+    }
+    Ok(v)
+}
+
+fn copy_of(dir: &Path, w: &What, st: &State, files: &Files, mark: &str) -> Result<Copied, String> {
+    let all = versions(dir);
+    let mut stamps = Vec::new();
+    for (path, p) in files {
+        let say = |e: std::io::Error| format!("{}: {e}", p.display());
+        let m = p.metadata().map_err(say)?;
+        let t = m.modified().map_err(say)?;
+        if t.elapsed().is_ok_and(|a| a < Duration::from_secs(3)) {
+            return Err(tr("sv_changing").into());
+        }
+        stamps.push((path, m.len(), t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())));
+    }
+    // Not read again when nothing was written since the last one.
+    let as_last = all.last().filter(|v| v.files.iter().map(|f| (&f.path, f.size, f.time)).eq(stamps));
+    let same = match as_last {
+        Some(v) => Some(v),
+        None => {
+            let now = hash(&look(files)?);
+            all.iter().rev().find(|v| v.hash == now)
+        }
+    };
+    if let Some(v) = same {
+        if mark == KEPT && v.mark != KEPT {
+            set_mark(dir, v, KEPT)?;
+            return Ok(Copied::New);
+        }
+        return Ok(Copied::Same);
+    }
+    let v = give(dir, w, st, files, Vec::new(), HERE)?;
+    if !mark.is_empty() {
+        set_mark(dir, &v, mark)?;
+    }
+    Ok(Copied::New)
+}
+
+fn set_mark(dir: &Path, v: &Version, mark: &str) -> Result<(), String> {
+    hub::write(&dir.join(format!("{}.json", v.id)), &Version { mark: mark.into(), ..v.clone() })
+}
+
+/// Those to go, of the ones not kept by the user: beyond the last `keep`
+/// and the last of each of a few days before, or beyond the room.
+fn extra(all: &[Version], keep: usize) -> Vec<String> {
+    let (mut n, mut room, mut days) = (0, 0, HashSet::new());
+    let mut out = Vec::new();
+    for v in all.iter().rev().filter(|v| v.mark != KEPT) {
+        n += 1;
+        room += v.zip;
+        let day = v.time / 86400;
+        let stays = n <= keep || (days.len() < DAYS && !days.contains(&day));
+        if n > keep && stays {
+            days.insert(day);
+        } else if n == keep {
+            // Its day has one already.
+            days.insert(day);
+        }
+        if !stays || (n > 3 && room > ROOM) {
+            out.push(v.id.clone());
+        }
+    }
+    out
+}
+
+fn thin(dir: &Path, keep: usize) {
+    for id in extra(&versions(dir), keep) {
+        let _ = remove(dir, &id);
+    }
+}
+
+fn remove(dir: &Path, id: &str) -> Result<(), String> {
+    for x in ["json", "zip"] {
+        let f = dir.join(format!("{id}.{x}"));
+        std::fs::remove_file(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+    }
+    Ok(())
+}
+
+/// One to go back to.
+#[derive(Clone, Debug)]
+pub struct Saved {
+    pub v: Version,
+    /// In the hub, not on this device.
+    pub hub: bool,
+}
+
+/// All the game's Saves window tells of.
+#[derive(Clone, Debug, Default)]
+pub struct Book {
+    /// The latest first; the same in both places once.
+    pub list: Vec<Saved>,
+    /// What is on the disk now, as `Version::hash`.
+    pub now: String,
+    pub places: Vec<String>,
+    pub st: State,
+    /// The hub: none when there's no such, or why it is away.
+    pub hub: Option<Result<(), String>>,
+}
+
+pub fn book(w: &What) -> Book {
+    let st = state(w);
+    let mut list: Vec<Saved> = versions(&my_copies(w)).into_iter().map(|v| Saved { v, hub: false }).collect();
+    let there = hub::active().then(|| history(w));
+    let have: HashSet<String> = list.iter().map(|s| s.v.hash.clone()).collect();
+    if let Some(Ok(v)) = &there {
+        list.extend(v.iter().filter(|v| !have.contains(&v.hash)).map(|v| Saved { v: v.clone(), hub: true }));
+    }
+    list.sort_by_key(|s| std::cmp::Reverse((s.v.written(), s.v.time)));
+    let files = collect(w, &rules_now(w, &st).0);
+    Book {
+        now: look(&files).map(|f| hash(&f)).unwrap_or_default(),
+        list,
+        places: places(w),
+        st,
+        hub: there.map(|r| r.map(drop)),
+    }
+}
+
+/// Kept for good, or no more.
+pub fn keep_copy(w: &What, s: &Saved, on: bool) -> Result<(), String> {
+    let _one = BUSY.lock().unwrap();
+    set_mark(&my_copies(w), &s.v, if on { KEPT } else { "" })
+}
+
+pub fn drop_copy(w: &What, s: &Saved) -> Result<(), String> {
+    let _one = BUSY.lock().unwrap();
+    if s.hub { Err("?".into()) } else { remove(&my_copies(w), &s.v.id) }
+}
+
+/// Go back to this one. What is there now is copied first; achievements
+/// earned since stay earned. For the hub it is the newest from now on.
+pub fn restore(w: &What, s: &Saved, keep: usize) -> Result<(), String> {
+    let _one = BUSY.lock().unwrap();
+    let l = hub::local();
+    let st = state(w);
+    let who = if st.profile.is_empty() { &l.first } else { &st.profile };
+    if !l.profile.is_empty() && *who != l.profile {
+        return Err(tr("sv_other").into());
+    }
+    let r = rules_now(w, &st).0;
+    let root = hub::active().then(|| hub::reach(&l).ok()).flatten();
+    let dir = match (&root, s.hub) {
+        (_, false) => my_copies(w),
+        (Some(root), true) => dir_of(root, &l.profile, w),
+        (None, true) => return Err(tr("sv_away").into()),
+    };
+    // Thinned only after: the one chosen must not go.
+    copy_now(w, UNDO, usize::MAX)?;
+    let mut h = root.as_ref().filter(|_| !st.off).map(|root| here(w, root));
+    if let Some(h) = &mut h {
+        settle(w, h, &r, None)?;
+    }
+    let earned: Vec<(PathBuf, Vec<u8>)> = collect(w, &w.appid.map(emulators).unwrap_or_default())
+        .into_iter()
+        .filter(|(n, _)| n.rsplit('/').next().is_some_and(|n| n.to_lowercase().contains("achiev")))
+        .filter_map(|(_, p)| Some((p.clone(), std::fs::read(p).ok()?)))
+        .collect();
+    take(&dir, w, &r, Some(&s.v))?;
+    for (p, b) in earned {
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        std::fs::write(&p, b).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    match &mut h {
+        Some(h) => {
+            let seen = after_these(versions(&h.dir).iter());
+            settle(w, h, &r, Some(seen))?;
+        }
+        None => set_state(w, |s| s.back = true)?,
+    }
+    thin(&my_copies(w), keep);
+    Ok(())
+}
+
+// ----------------------------------------------------- while a game runs
+
+/// What the thread that copies by the clock goes by.
+#[derive(Default)]
+pub struct Clock {
+    pub games: Vec<Game>,
+    /// Minutes; 0: none.
+    pub every: u32,
+    pub keep: usize,
+}
+
+/// When each running game was last copied.
+#[derive(Default)]
+struct Turns(HashMap<String, (What, Option<Duration>)>);
+
+impl Turns {
+    /// Those whose turn it is at this moment: just started, the interval
+    /// gone by, or just closed.
+    fn due(
+        &mut self,
+        now: Duration,
+        running: &HashSet<String>,
+        what: impl Fn(&str) -> Option<What>,
+        every: impl Fn(&What) -> u32,
+    ) -> Vec<(String, What)> {
+        let mut out = Vec::new();
+        self.0.retain(|k, (w, _)| {
+            let on = running.contains(k);
+            if !on && every(w) > 0 {
+                out.push((k.clone(), w.clone()));
+            }
+            on
+        });
+        for k in running {
+            if !self.0.contains_key(k)
+                && let Some(w) = what(k)
+            {
+                self.0.insert(k.clone(), (w, None));
+            }
+            if let Some((w, last)) = self.0.get(k) {
+                let m = every(w) as u64 * 60;
+                if m > 0 && last.is_none_or(|l| now.saturating_sub(l).as_secs() >= m) {
+                    out.push((k.clone(), w.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    fn done(&mut self, key: &str, now: Duration) {
+        if let Some(t) = self.0.get_mut(key) {
+            t.1 = Some(now);
+        }
+    }
+}
+
+/// Copies by the clock, for as long as Lenta runs. Its own thread: a window
+/// under a game may not be drawn at all.
+pub fn watch(clock: std::sync::Arc<Mutex<Clock>>, running: impl Fn() -> HashSet<String> + Send + 'static) {
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        let mut turns = Turns::default();
+        loop {
+            std::thread::sleep(Duration::from_secs(10));
+            let on = running();
+            if on.is_empty() && turns.0.is_empty() {
+                continue;
+            }
+            let (every, keep) = clock.lock().map_or((0, 20), |c| (c.every, c.keep));
+            let what = |k: &str| {
+                let g = clock.lock().ok()?.games.iter().find(|g| g.key == k).cloned()?;
+                What::of(&g)
+            };
+            let due = turns.due(start.elapsed(), &on, what, |w| state(w).every.unwrap_or(every));
+            for (k, w) in due {
+                match copy(&w, "", keep) {
+                    Ok(_) => turns.done(&k, start.elapsed()),
+                    // Again in a moment.
+                    Err(e) => eprintln!("lenta: a copy of the saves of {}: {e}", w.title),
+                }
+            }
+        }
+    });
 }
 
 // ----------------------------------------------------- found by a session

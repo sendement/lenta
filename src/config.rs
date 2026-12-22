@@ -135,6 +135,9 @@ pub struct Config {
     pub group_mod_tabs: bool,
     /// The Protons games use are kept in the hub too.
     pub hub_protons: bool,
+    /// Minutes between the copies of the saves while a game runs; 0: none.
+    pub saves_every: u32,
+    pub saves_keep: u32,
     /// A medal or cup on cards by how many achievements are earned.
     pub trophy_badges: bool,
     /// Tell achievements earned while playing.
@@ -238,6 +241,8 @@ impl Default for Config {
             file_portal: false,
             group_mod_tabs: true,
             hub_protons: true,
+            saves_every: 15,
+            saves_keep: 20,
             trophy_badges: true,
             ach_notify: true,
             ach_banner: true,

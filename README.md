@@ -122,6 +122,14 @@ emulators' folders; for others Lenta asks once, showing what changed while the
 game ran. What is replaced is first in the hub, and also in
 `~/.local/share/lenta/saves-before`.
 
+**Copies of saves** are also made on the device itself, no hub needed: when a
+game starts and closes and every so many minutes while it runs (Settings, or
+each game's own), if something changed. The game's menu → Saves makes one by
+hand and goes back to any; what is there now is copied first, and earned
+achievements stay. The last 20 are kept (as set), one a day for a week before
+them, and those marked to be kept. They are in
+`~/.local/share/lenta/saves-copies`. Not for Steam's games.
+
 **Set up as on another device**: for own programs the hub also keeps how each
 is run — its Proton, winetricks libraries, arguments, variables — with the
 files that takes: winetricks' downloads, the Protons in use (packed, about
