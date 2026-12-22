@@ -54,7 +54,7 @@ fn row_of(v: &Version, now: &str) -> Row {
 
 impl App {
     /// Do it on a thread, then the rest here.
-    fn saves_job<T: Send + 'static>(
+    pub(super) fn saves_job<T: Send + 'static>(
         &self,
         job: impl FnOnce() -> T + Send + 'static,
         then: impl FnOnce(&mut App, T) + Send + 'static,

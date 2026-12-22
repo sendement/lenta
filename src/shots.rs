@@ -2657,6 +2657,31 @@ fn hub_meets() {
     h.state_mut().open_menu(crate::ui::menu::MenuFor::Game(g.key.clone()), None);
     snap(&mut h, &dir, "saves-in-menu");
     h.state_mut().menu = None;
+    h.state_mut().program_settings(&g.key);
+    snap(&mut h, &dir, "kit-program");
+    h.state_mut().modals.choose = None;
+    // Adding a game another device has set up.
+    let r = crate::kit::Recipe {
+        title: "Phantom Blade Zero".into(),
+        device: "ab12".into(),
+        device_name: "rog-ally".into(),
+        runner: "GE-Proton11-16-x86_64".into(),
+        verbs: ["d3dcompiler_47", "d3dx9", "vcrun2022", "xact"].map(String::from).to_vec(),
+        ..Default::default()
+    };
+    let f = root.join("profiles").join(&me.id).join("recipes/phantom-blade-zero/ab12.json");
+    crate::hub::write(&f, &r).unwrap();
+    h.state_mut().with_recipe("Phantom Blade: Zero".into(), "/x/PBZ.exe".into(), false, |_, _| {});
+    for _ in 0..100 {
+        settle(&mut h, 1);
+        if h.state().modals.choose.is_some() {
+            break;
+        }
+    }
+    snap(&mut h, &dir, "kit-how");
+    assert_eq!(h.state().modals.choose.as_ref().unwrap().rows.len(), 2);
+    h.state_mut().modals.choose = None;
+    h.state_mut().menu = None;
     h.state_mut().modals.choose = None;
     // The folder browser gives the folder it is in.
     let got = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -2936,4 +2961,110 @@ fn saves_found() {
     }
     println!("{:.1?}, list {} bytes", t.elapsed(), std::fs::metadata(tmp.join("base/saves.json")).unwrap().len());
     std::fs::remove_dir_all(tmp).unwrap();
+}
+
+/// The kit for real, in two parts, in ~/.cache/lenta-kit-test: `give`
+/// packs this machine's GE-Proton, umu's runtime and winetricks' downloads
+/// into a hub; `cook`, run without a network and with empty folders,
+/// makes a prefix of them:
+///   KIT=give cargo test kit_for_real -- --ignored --nocapture
+///   D=~/.cache/lenta-kit-test; mkdir -p $D/two/home/.local/share/Steam/steamapps
+///   KIT=cook KIT_DIR=$D HOME=$D/two/home unshare -cn <the test binary> \
+///     kit_for_real --ignored --nocapture
+#[test]
+#[ignore]
+fn kit_for_real() {
+    use crate::progs::{Prefix, Program, Store};
+    use crate::{hub, kit};
+    let Some(part) = std::env::var_os("KIT") else { return };
+    // `cook` is given another HOME, and this folder by its name.
+    let tmp = std::env::var_os("KIT_DIR")
+        .map_or_else(|| dirs::home_dir().unwrap().join(".cache/lenta-kit-test"), PathBuf::from);
+    let set = |k: &str, v: PathBuf| unsafe { std::env::set_var(k, v) };
+    let local = |root: &std::path::Path, device: &str, p: &hub::Profile| hub::Local {
+        folder: root.into(),
+        device: device.into(),
+        profile: p.id.clone(),
+        profile_name: p.name.clone(),
+        first: p.id.clone(),
+        ..Default::default()
+    };
+    let t = std::time::Instant::now();
+    unsafe { std::env::remove_var("LENTA_DRY_RUN") };
+    if part == "give" {
+        std::fs::create_dir_all(tmp.join("one/pfx/drive_c")).unwrap();
+        set("LENTA_DATA", tmp.join("one"));
+        std::fs::write(tmp.join("one/pfx/winetricks.log"), "d3dcompiler_47\nvcrun2022\n").unwrap();
+        let ge = crate::protonup::tools_dir().unwrap().join("GE-Proton11-16-x86_64");
+        let prog = Program { id: 1, title: "Kit".into(), exe: "/x/k.exe".into(), prefix: tmp.join("one/pfx"), args: "-w".into(), ..Default::default() };
+        Store {
+            prefixes: vec![Prefix { name: "k".into(), path: tmp.join("one/pfx"), runner: ge.display().to_string() }],
+            programs: vec![prog.clone()],
+        }
+        .save()
+        .unwrap();
+        let root = hub::prepare(&tmp).unwrap();
+        let p = hub::new_profile(&root, "P").unwrap();
+        hub::set_local(local(&root, "aa", &p)).unwrap();
+        kit::give(&[(prog.clone(), None)], true, &|| false).unwrap();
+        println!("given in {:.1?}", t.elapsed());
+        for k in kit::packs(&root) {
+            println!("{:?} {} {}: {} MB of {} MB", k.kind, k.name, k.version, k.size >> 20, k.bytes >> 20);
+        }
+        println!("parts: {} MB", crate::steamlib::tree_size(&root.join("kit/files")) >> 20);
+        let t = std::time::Instant::now();
+        kit::give(&[(prog, None)], true, &|| false).unwrap();
+        println!("again in {:.1?}", t.elapsed());
+        return;
+    }
+    // Another device: nothing of its own but the hub.
+    let two = tmp.join("two");
+    set("LENTA_DATA", two.join("lenta"));
+    set("XDG_DATA_HOME", two.join("data"));
+    set("XDG_CACHE_HOME", two.join("cache"));
+    let root = tmp.join("Lenta Hub");
+    let p = hub::profiles(&root).remove(0);
+    hub::set_local(local(&root, "bb", &p)).unwrap();
+    let r = kit::recipes(&root, None, "kit").remove(0);
+    println!("{r:?}");
+    let no = std::sync::atomic::AtomicBool::new(false);
+    let stage = std::sync::Mutex::new("");
+    let (p, left) = kit::cook(
+        &r,
+        "Kit",
+        &two.join("pfx"),
+        &|x| {
+            let mut s = stage.lock().unwrap();
+            if *s != x.stage {
+                println!("{:.1?} {}", t.elapsed(), x.stage);
+                *s = x.stage;
+            }
+        },
+        &no,
+    )
+    .unwrap();
+    println!("cooked in {:.1?}: {p:?}, left {left:?}", t.elapsed());
+    println!("in it: {:?}", crate::progs::installed_verbs(&p.path));
+    assert!(left.is_none());
+    // The prefix whole, with a program in it, to the hub and back.
+    std::fs::write(p.path.join("drive_c/in.exe"), "in").unwrap();
+    Store {
+        prefixes: vec![p.clone()],
+        programs: vec![Program { id: 1, title: "In".into(), exe: p.path.join("drive_c/in.exe"), prefix: p.path.clone(), ..Default::default() }],
+    }
+    .save()
+    .unwrap();
+    let t = std::time::Instant::now();
+    let k = kit::give_prefix(&p, &|_| {}, &no).unwrap();
+    println!("prefix given in {:.1?}: {} MB of {} MB", t.elapsed(), k.size >> 20, k.bytes >> 20);
+    assert_eq!(kit::prefixes(), [k.clone()]);
+    let to = two.join("Prefixes/Kit 2");
+    let (q, programs) = kit::take_prefix(&k, &to, &|_| {}, &no).unwrap();
+    assert_eq!((&q.path, &q.runner), (&to, &p.runner));
+    assert_eq!(programs[0].exe, to.join("drive_c/in.exe"));
+    assert_eq!(std::fs::read(&programs[0].exe).unwrap(), b"in");
+    assert_eq!(crate::progs::installed_verbs(&to), crate::progs::installed_verbs(&p.path));
+    // Wine takes it as its own.
+    crate::progs::make_prefix(&q).unwrap();
+    println!("and taken in {:.1?}", t.elapsed());
 }

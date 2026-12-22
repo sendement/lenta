@@ -133,6 +133,8 @@ pub struct Config {
     pub file_portal: bool,
     /// Modules' tabs on a game's page gathered into one (two or more).
     pub group_mod_tabs: bool,
+    /// The Protons games use are kept in the hub too.
+    pub hub_protons: bool,
     /// A medal or cup on cards by how many achievements are earned.
     pub trophy_badges: bool,
     /// Tell achievements earned while playing.
@@ -235,6 +237,7 @@ impl Default for Config {
             prefix_root: String::new(),
             file_portal: false,
             group_mod_tabs: true,
+            hub_protons: true,
             trophy_badges: true,
             ach_notify: true,
             ach_banner: true,

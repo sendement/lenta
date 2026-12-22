@@ -12,6 +12,7 @@ pub mod grid;
 pub mod hall;
 pub mod home;
 pub mod hub;
+pub mod kit;
 pub mod library;
 pub mod manage;
 pub mod menu;

@@ -54,6 +54,7 @@ pub enum S {
     Prefixes,
     FilePortal,
     GroupModTabs,
+    HubProtons,
     TrophyBadges,
     AchNotify,
     AchBanner,
@@ -146,6 +147,7 @@ const ROWS: &[Row] = &[
     Row::Head("s_hub"),
     Row::Item(S::Hub),
     Row::Item(S::HubProfile),
+    Row::Item(S::HubProtons),
     Row::Head("s_ach"),
     Row::Item(S::TrophyBadges),
     Row::Item(S::RarityStyle),
@@ -208,6 +210,7 @@ fn kind(s: S) -> Kind {
         | S::Own
         | S::FilePortal
         | S::GroupModTabs
+        | S::HubProtons
         | S::TrophyBadges
         | S::AchNotify
         | S::AchBanner
@@ -273,6 +276,7 @@ fn label(s: S) -> &'static str {
         S::Prefixes => "pg_prefixes",
         S::FilePortal => "fp_portal",
         S::GroupModTabs => "mod_group_set",
+        S::HubProtons => "kit_protons",
         S::TrophyBadges => "ach_badges",
         S::AchNotify => "ach_notify",
         S::AchBanner => "ach_banner",
@@ -336,6 +340,7 @@ fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
         S::Own => &mut c.own,
         S::FilePortal => &mut c.file_portal,
         S::GroupModTabs => &mut c.group_mod_tabs,
+        S::HubProtons => &mut c.hub_protons,
         S::TrophyBadges => &mut c.trophy_badges,
         S::AchNotify => &mut c.ach_notify,
         S::AchBanner => &mut c.ach_banner,
@@ -596,7 +601,7 @@ fn relevant(c: &Config, s: S) -> bool {
         S::BgDim => c.bg_hero,
         S::Account | S::Uninstalled | S::SteamLibs => c.steam,
         S::Prefixes => c.own,
-        S::HubProfile => !crate::hub::local().folder.as_os_str().is_empty(),
+        S::HubProfile | S::HubProtons => !crate::hub::local().folder.as_os_str().is_empty(),
         S::AchBanner => c.ach_notify,
         S::BannerPos | S::BannerSize | S::BannerTry => c.ach_notify && c.ach_banner,
         S::AchVolume => c.ach_notify,

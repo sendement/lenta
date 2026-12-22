@@ -837,10 +837,23 @@ impl App {
             .filter(|g| !self.is_running(&g.key) && !self.is_starting(&g.key))
             .filter_map(crate::saves::What::of)
             .collect();
+        let s = crate::progs::Store::load();
+        let own: Vec<_> = self
+            .games
+            .iter()
+            .filter(|g| g.installed)
+            .filter_map(|g| Some((s.program(crate::progs::id_of(&g.key)?)?.clone(), g.info_appid())))
+            .collect();
+        let (running, big) = (self.running.clone(), self.cfg.hub_protons);
         std::thread::spawn(move || {
             crate::hub::exchange(&here, crate::hub::earned_here(&games));
             if crate::hub::active() && std::env::var_os("LENTA_DRY_RUN").is_none() {
                 crate::saves::sweep(&whats);
+                if let Err(e) = crate::kit::give(&own, big, &|| {
+                    running.lock().is_ok_and(|s| !s.running.is_empty())
+                }) {
+                    eprintln!("lenta: the hub: {e}");
+                }
             }
             ctx.request_repaint();
         });

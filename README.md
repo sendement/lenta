@@ -122,6 +122,14 @@ emulators' folders; for others Lenta asks once, showing what changed while the
 game ran. What is replaced is first in the hub, and also in
 `~/.local/share/lenta/saves-before`.
 
+**Set up as on another device**: for own programs the hub also keeps how each
+is run — its Proton, winetricks libraries, arguments, variables — with the
+files that takes: winetricks' downloads, the Protons in use (packed, about
+0.5 GB each; can be turned off in Settings) and umu's runtime. Adding the same
+game on another device, Lenta offers to set it up the same way, without a
+network if all of it is in the hub. A prefix can also be put there whole, from
+the game's settings, and unpacked from Settings → Prefixes.
+
 **Events** keeps what happened. The **diary** lists every session Lenta saw:
 when, how long, what was earned in it and the grade it reached. **Figures**
 sum a day, a week, a month or all time: hours, sessions, achievements,

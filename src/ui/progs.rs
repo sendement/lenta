@@ -17,11 +17,11 @@ type Back = Box<dyn FnOnce(&mut App)>;
 const RUNNABLE: [&str; 3] = [".exe", ".msi", ".bat"];
 
 impl App {
-    fn prefix_root(&self) -> PathBuf {
+    pub(super) fn prefix_root(&self) -> PathBuf {
         progs::prefix_root(&self.cfg.prefix_root)
     }
 
-    fn save_store(&mut self, f: impl FnOnce(&mut Store)) -> bool {
+    pub(super) fn save_store(&mut self, f: impl FnOnce(&mut Store)) -> bool {
         match progs::edit(f) {
             Ok(_) => true,
             Err(e) => {
@@ -57,6 +57,7 @@ impl App {
         self.choose(tr("pg_what_is_it"), note, rows, move |app, i| {
             let as_installer = (i == 0) == installer;
             let suggest = title.clone();
+            let path_in = path.clone();
             let go = move |app: &mut App, p: Prefix| {
                 if as_installer {
                     app.run_installer(path, p, false);
@@ -66,7 +67,7 @@ impl App {
             };
             match prefix {
                 Some(p) => go(app, p),
-                None => app.pick_prefix(suggest, go),
+                None => app.with_recipe(suggest, path_in, as_installer, go),
             }
         });
     }
@@ -344,6 +345,9 @@ impl App {
             ));
         }
         let list = s.prefixes.clone();
+        if crate::hub::active() {
+            rows.push(Row::new(tr("kit_from"), tr("kit_from_sub")));
+        }
         self.choose(
             tr("pg_prefixes"),
             tr("pg_prefixes_note"),
@@ -355,6 +359,8 @@ impl App {
                     });
                 } else if let Some(p) = list.get(i - 1).cloned() {
                     app.prefix_actions(p);
+                } else {
+                    app.kit_prefixes();
                 }
             },
         );
@@ -745,7 +751,9 @@ impl App {
                 progs::runner_name(&pfx.runner),
             ),
             Row::new(tr("pg_other_prefix"), ""),
+            Row::new(tr("kit_give"), tr("kit_give_sub")),
         ];
+        let rows: Vec<Row> = rows.into_iter().take(if crate::hub::active() { 8 } else { 7 }).collect();
         let title = prog.title.clone();
         self.choose(title, "", rows, move |app, i| {
             let set = move |app: &mut App, f: Box<dyn FnOnce(&mut Program)>| {
@@ -805,6 +813,7 @@ impl App {
                     },
                 ),
                 5 => app.prefix_actions(pfx),
+                7 => app.kit_give(pfx),
                 _ => app.pick_prefix(pfx.name.clone(), move |app, p| {
                     set(app, Box::new(move |x| x.prefix = p.path));
                 }),

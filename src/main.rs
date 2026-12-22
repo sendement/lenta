@@ -20,6 +20,7 @@ mod images;
 mod input;
 mod journal;
 mod keyboard;
+mod kit;
 mod launch;
 mod maint;
 mod modules;

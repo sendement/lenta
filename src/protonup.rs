@@ -107,6 +107,38 @@ pub fn releases(f: Flavour) -> Result<Vec<Release>, String> {
         .ok_or_else(|| format!("{}: no release list", f.name()))
 }
 
+/// The release a tool's folder is from ("GE-Proton11-16-x86_64"): one of
+/// the listed ones, else as the names go.
+pub fn by_folder(name: &str) -> Option<Release> {
+    let f = if name.starts_with("GE-Proton") {
+        Flavour::Ge
+    } else if name.starts_with("proton-cachyos-") {
+        Flavour::CachyOs
+    } else {
+        return None;
+    };
+    let listed = releases(f).unwrap_or_default().into_iter().find(|r| {
+        r.urls.iter().any(|u| {
+            let file = u.rsplit('/').next().unwrap_or_default();
+            file.split(".tar").next() == Some(name)
+        })
+    });
+    let tag = name.trim_end_matches("-x86_64").trim_start_matches("proton-").to_string();
+    listed.or_else(|| {
+        Some(Release {
+            flavour: f,
+            published: 0,
+            urls: f
+                .guess(&tag)
+                .into_iter()
+                .map(|a| format!("https://github.com/{}/releases/download/{tag}/{a}", f.repo()))
+                .collect(),
+            size: 0,
+            tag,
+        })
+    })
+}
+
 fn parse_api(f: Flavour, b: &[u8]) -> Option<Vec<Release>> {
     let v: Value = serde_json::from_slice(b).ok()?;
     let list = v.as_array()?;
