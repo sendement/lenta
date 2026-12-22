@@ -201,21 +201,32 @@ fn swap_one(s: &str, from: &str, to: &str) -> String {
 
 /// A process of Wine's in one of these (a game, or what it left running).
 pub(crate) fn in_use(dirs: &[&Path]) -> bool {
+    let says = |v: &[u8]| {
+        let v = String::from_utf8_lossy(v);
+        ["WINEPREFIX=", "STEAM_COMPAT_DATA_PATH="]
+            .iter()
+            .filter_map(|k| v.strip_prefix(k))
+            .any(|p| dirs.iter().any(|d| Path::new(p).starts_with(d)))
+    };
+    if crate::sandbox::flatpak() {
+        // The sandbox has a /proc of its own: the host is asked.
+        let mut c = std::process::Command::new("sh");
+        c.args(["-c", HOST_PREFIXES]);
+        return match crate::sandbox::host(c).output() {
+            Ok(o) if o.status.success() => o.stdout.split(|b| *b == b'\n').any(says),
+            // Not known: better not to touch it.
+            _ => true,
+        };
+    }
     let Ok(rd) = std::fs::read_dir("/proc") else {
         return false;
     };
-    rd.flatten().any(|e| {
-        std::fs::read(e.path().join("environ")).is_ok_and(|env| {
-            env.split(|b| *b == 0).any(|v| {
-                let v = String::from_utf8_lossy(v);
-                ["WINEPREFIX=", "STEAM_COMPAT_DATA_PATH="]
-                    .iter()
-                    .filter_map(|k| v.strip_prefix(k))
-                    .any(|p| dirs.iter().any(|d| Path::new(p).starts_with(d)))
-            })
-        })
-    })
+    rd.flatten()
+        .any(|e| std::fs::read(e.path().join("environ")).is_ok_and(|env| env.split(|b| *b == 0).any(says)))
 }
+
+/// The prefixes the user's processes were started with, a line each.
+const HOST_PREFIXES: &str = "cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n' | grep -aE '^(WINEPREFIX|STEAM_COMPAT_DATA_PATH)=' | sort -u; true";
 
 /// The latest change of a file in it.
 pub(crate) fn newest(p: &Path) -> Option<std::time::SystemTime> {
@@ -527,5 +538,21 @@ mod tests {
         fs::create_dir_all(t.0.join("b/g")).unwrap();
         assert!(plan(&s, &t.0.join("b")).is_err(), "something is there");
         assert!(plan(&s, &t.0.join("c")).is_ok());
+    }
+
+    /// What the host is asked in a Flatpak finds a prefix in use.
+    #[test]
+    fn prefixes_in_use() {
+        let mine = std::env::temp_dir().join("lenta no such prefix");
+        let mut child = std::process::Command::new("sleep").arg("20").env("WINEPREFIX", mine.join("pfx")).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let used = in_use(&[&mine]);
+        let o = std::process::Command::new("sh").args(["-c", HOST_PREFIXES]).output().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(used && o.status.success());
+        let line = format!("WINEPREFIX={}", mine.join("pfx").display());
+        assert!(String::from_utf8_lossy(&o.stdout).lines().any(|l| l == line));
+        assert!(!in_use(&[&mine]));
     }
 }
