@@ -48,6 +48,14 @@ pub enum Festive {
     Halloween,
 }
 
+/// How the game's art behind drifts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BgMove {
+    Off,
+    Slow,
+    Faster,
+}
+
 /// The moving background of a game's grade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GradeStyle {
@@ -120,6 +128,11 @@ pub struct Config {
     pub bg_hero: bool,
     pub bg_dim: f32,
     pub bg_tint: bool,
+    pub bg_move: BgMove,
+    /// The art lags behind the ribbon, cards fly to their pages.
+    pub depth: bool,
+    /// A screen of its own while a game starts.
+    pub splash: bool,
     pub speed: f32,
     pub steam: bool,
     pub heroic: bool,
@@ -231,6 +244,9 @@ impl Default for Config {
             bg_hero: true,
             bg_dim: 0.55,
             bg_tint: true,
+            bg_move: BgMove::Slow,
+            depth: true,
+            splash: true,
             speed: 1.0,
             steam: true,
             heroic: true,

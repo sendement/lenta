@@ -2,7 +2,7 @@
 //! details beside it. Also the shared background, clock and toast.
 
 use egui::epaint::{Mesh, Vertex};
-use egui::{Align2, Color32, FontId, Pos2, Rect, Ui, pos2, vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Ui, Vec2, pos2, vec2};
 
 use super::card;
 use super::ribbon::{self, Look};
@@ -34,10 +34,28 @@ pub fn blob(p: &egui::Painter, c: Pos2, radius: f32, color: Color32) {
     p.add(m);
 }
 
-/// Draw `tex` covering `rect`, tinted.
-pub fn cover(p: &egui::Painter, rect: Rect, tex: &crate::images::Tex, tint: Color32) {
-    let uv = card::cover_uv(tex.size, rect.size());
-    p.image(tex.handle.id(), rect, uv, tint);
+/// The part of the art shown at `t` seconds as it drifts (`None`: it stands):
+/// a little closer than [`card::cover_uv`]'s and going round about the same
+/// place, wide along the side there is more of. `push`: moved by so much of
+/// the screen. Always inside the picture.
+pub(crate) fn drift(tex: Vec2, screen: Vec2, t: Option<f64>, push: Vec2) -> Rect {
+    // Times that don't meet, so it never seems to repeat.
+    let wave = |period: f64| t.map_or(0.0, |t| (t / period * std::f64::consts::TAU).sin() as f32);
+    let still = card::cover_uv(tex, screen);
+    let size = still.size() / (if t.is_some() { 1.1 } else { 1.05 } + 0.03 * wave(71.0));
+    // At most a tenth of the screen each way: wide art would race.
+    let go = |from: f32, len: f32, wave: f32| {
+        let room = from.min(1.0 - from - len).max(0.0);
+        room.min(len * 0.1) * wave
+    };
+    let min = still.center() - size / 2.0;
+    let at = vec2(
+        go(min.x, size.x, wave(97.0)),
+        go(min.y, size.y, wave(61.0)),
+    );
+    let to = min + at + push * size;
+    let edge = Vec2::splat(1.0) - size;
+    Rect::from_min_size(pos2(to.x.clamp(0.0, edge.x.max(0.0)), to.y.clamp(0.0, edge.y.max(0.0))), size)
 }
 
 /// Local time as "HH:MM".
@@ -108,6 +126,7 @@ impl App {
         }
         let k = self.ease(5.0);
         let n = self.bgs.len();
+        let (drifted, push) = (self.bg_time(), self.art_push());
         let dim = Color32::from_gray(((1.0 - self.cfg.bg_dim) * 255.0) as u8);
         for i in 0..n {
             let (key, mut a) = self.bgs[i].clone();
@@ -120,7 +139,11 @@ impl App {
             }
             self.bgs[i].1 = a;
             if let Some(t) = self.images.get(&key.0, key.1) {
-                cover(&p, full, t, dim.gamma_multiply(a));
+                let uv = match drifted {
+                    None if !self.cfg.depth => card::cover_uv(t.size, full.size()),
+                    at => drift(t.size, full.size(), at, push),
+                };
+                p.image(t.handle.id(), full, uv, dim.gamma_multiply(a));
             }
         }
         // Once the newest covers them, the older ones go.
@@ -177,11 +200,26 @@ impl App {
         }
     }
 
+    /// How long the art behind has drifted, if it does.
+    pub(crate) fn bg_time(&self) -> Option<f64> {
+        use crate::config::BgMove;
+        match self.cfg.bg_move {
+            BgMove::Off => None,
+            BgMove::Slow => Some(self.calm.time),
+            BgMove::Faster => Some(self.calm.time * 2.2),
+        }
+    }
+
     fn background_art(&mut self) -> Option<(Art, Kind)> {
         let g = match &self.game {
             Some(v) => self.game_by_key(&v.key)?.clone(),
             None => self.selected_game()?.clone(),
         };
+        self.art_behind(&g)
+    }
+
+    /// A game's art for the whole screen.
+    pub(crate) fn art_behind(&self, g: &Game) -> Option<(Art, Kind)> {
         // The hero picture sharp; anything smaller blurred.
         if let Some(h) = g
             .art
@@ -244,6 +282,10 @@ impl App {
     }
 
     pub fn draw_home(&mut self, ui: &mut Ui, rect: Rect) {
+        // The card flying home is all there from the start.
+        let over = ui.painter().with_clip_rect(ui.ctx().content_rect());
+        let solid = ui.opacity();
+        ui.multiply_opacity(self.arrived());
         let p = ui.painter_at(rect);
         if self.games.is_empty() {
             let msg = if self.scanning {
@@ -295,6 +337,7 @@ impl App {
             accent: self.accent,
             pulse,
             trophies: self.cfg.trophy_badges.then(|| self.store.trophies()),
+            hide: self.card_away(),
         };
         let games: Vec<&Game> = self.games.iter().collect();
         let out = ribbon::draw(
@@ -364,6 +407,13 @@ impl App {
             );
         }
         self.draw_info(ui, info, horizontal);
+        ui.set_opacity(solid);
+        if let (Some(at), Some(g)) = (out.selected, self.selected_game().cloned()) {
+            if self.card_away() {
+                self.draw_flight(ui, &over, &g, &at);
+            }
+            self.note_card(g.key, at);
+        }
     }
 
     /// Home draws the holiday's scene itself.
@@ -429,7 +479,11 @@ impl App {
             ),
         );
         Self::text_bed(&ui.painter().with_clip_rect(ui.ctx().content_rect()), bed, 70.0, 130);
-        let p = ui.painter_at(rect.expand(8.0));
+        // Another game's come in after its card, the logo the last.
+        let (push, there) = self.words_push();
+        let mut p = ui.painter_at(rect.expand(90.0));
+        p.multiply_opacity(there);
+        let rect = rect.translate(push);
         let (c1, c2) = self.accent;
         let mut y = rect.top();
         // The logo if there is one, else the title.
@@ -445,14 +499,14 @@ impl App {
         };
         if let Some(t) = logo {
             let s = (max_h / t.size.y).min(rect.width().min(460.0) / t.size.x);
-            let r = Rect::from_min_size(pos2(rect.left(), y), t.size * s);
+            let r = Rect::from_min_size(pos2(rect.left(), y) + push * 0.9, t.size * s);
             p.image(
                 t.handle.id(),
                 r,
                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                 Color32::WHITE,
             );
-            y = r.bottom() + 12.0;
+            y = r.bottom() - push.y * 0.9 + 12.0;
         } else {
             let galley = p.layout(
                 g.title.clone(),
@@ -603,5 +657,43 @@ impl App {
             self.accent.1.gamma_multiply(a),
         );
         p.galley(r.min + vec2(20.0, 11.0), galley, Color32::WHITE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drifts_inside_the_art() {
+        let screen = vec2(1920.0, 1080.0);
+        // Steam's wide one, one as the screen is, a cover.
+        for tex in [
+            vec2(1920.0, 620.0),
+            vec2(1920.0, 1080.0),
+            vec2(600.0, 900.0),
+        ] {
+            let mut was = drift(tex, screen, Some(0.0), Vec2::ZERO);
+            let (mut lo, mut hi) = (was.min.x, was.min.x);
+            for i in 1..6000 {
+                let r = drift(tex, screen, Some(i as f64 * 0.1), Vec2::ZERO);
+                assert!(
+                    r.min.x >= 0.0 && r.min.y >= 0.0 && r.max.x <= 1.0 && r.max.y <= 1.0,
+                    "{tex:?} {r:?}"
+                );
+                // As the screen is: nothing is stretched.
+                let a = r.width() * tex.x / (r.height() * tex.y);
+                assert!((a - 16.0 / 9.0).abs() < 0.01);
+                // Slowly: under 20 points a second.
+                let step = (r.center() - was.center()) / r.size() * screen;
+                assert!(step.length() < 2.0, "{tex:?} {step:?}");
+                (lo, hi) = (lo.min(r.min.x), hi.max(r.min.x));
+                was = r;
+            }
+            assert!((hi - lo) / was.width() * screen.x > 80.0, "{tex:?}");
+            // Pushed too far, it stops at the edge.
+            let r = drift(tex, screen, None, vec2(3.0, -3.0));
+            assert!((r.max.x - 1.0).abs() < 0.001 && r.min.y == 0.0);
+        }
     }
 }

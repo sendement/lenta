@@ -121,7 +121,7 @@ pub struct Out {
     /// The drag ended this frame.
     pub released: bool,
     /// Where the selected card is (for the info beside it).
-    pub selected: Option<Rect>,
+    pub selected: Option<Pose>,
 }
 
 pub struct Look<'a> {
@@ -130,6 +130,8 @@ pub struct Look<'a> {
     pub pulse: f32,
     /// Games' achievement grades, for the badge on their cards.
     pub trophies: Option<&'a std::collections::HashMap<String, crate::trophy::Tally>>,
+    /// The selected card is elsewhere (flying in): its place left empty.
+    pub hide: bool,
 }
 
 /// Draw the ribbon in `rect`; `pos` is the (animated) index in the middle.
@@ -256,6 +258,11 @@ pub fn draw(
         if alpha <= 0.01 {
             continue;
         }
+        if look.hide && i == sel {
+            out.selected = Some(pose);
+            hits.push((i, pose.bounds()));
+            continue;
+        }
         let light = 1.0 - cfg.dim * a;
         let tint = Color32::from_gray((light * 255.0) as u8).gamma_multiply(alpha);
         let (fill, has_art) = fill_for(images, g, cfg.shape, pose.size);
@@ -318,7 +325,7 @@ pub fn draw(
             }
         }
         if i == sel {
-            out.selected = Some(bounds);
+            out.selected = Some(pose);
         }
         hits.push((i, bounds));
     }

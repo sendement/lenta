@@ -7,8 +7,13 @@ A gamepad-first game launcher for Linux, written in Rust with egui.
   gap, zoom of the selected card, dimming of the others, 3D tilt (towards the
   middle or all one way), rounding, reflection and glow are all settings, with
   a live preview. The accent is your own colour, a gradient, or taken from the
-  selected card's art. The selected game's art fills the background.
-  What moves only for its looks (the glow, snow, a rare achievement's shine)
+  selected card's art. The selected game's art fills the background and
+  slowly drifts there (slower, faster or not at all: Settings → Background).
+  Turning the ribbon has depth (the art lags behind the cards), the chosen
+  card flies to its place on the game's page and back, and a game starts
+  behind its own art and logo until its window is up (B hides that). Each
+  can be turned off.
+  What moves only for its looks (the art, the glow, snow, a rare achievement's shine)
   comes to rest after 20 seconds untouched, and at once while the system
   saves power; nothing is drawn then.
 - **Holiday decorations** — around New Year, Valentine's Day, Women's Day

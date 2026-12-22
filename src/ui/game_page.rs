@@ -486,11 +486,15 @@ impl App {
             crate::config::Shape::Portrait,
             pose.size,
         );
-        card::shadow(&p, &pose, 1.0);
-        card::draw(&p, &pose, &fill, Color32::WHITE, None);
-        if !has_art {
-            super::ribbon::title_on(&p, &mut self.images, &g, cover_r, 1.0);
+        // In the air it is drawn over the page, at the end.
+        if !self.cover_away() {
+            card::shadow(&p, &pose, 1.0);
+            card::draw(&p, &pose, &fill, Color32::WHITE, None);
+            if !has_art {
+                super::ribbon::title_on(&p, &mut self.images, &g, cover_r, 1.0);
+            }
         }
+        self.note_cover(g.key.clone(), pose);
         x = cover_r.right() + 32.0;
         // Logo or title, then the facts.
         let logo = g

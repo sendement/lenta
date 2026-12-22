@@ -272,6 +272,7 @@ pub struct App {
     pub side_at: Option<usize>,
     pub side_follow: bool,
     pub home: Ribbon,
+    pub stage: crate::ui::stage::Stage,
     pub lib: Grid,
     pub sys: Grid,
     pub game: Option<GameView>,
@@ -417,6 +418,7 @@ impl App {
             side_at: None,
             side_follow: false,
             home: Ribbon::default(),
+            stage: Default::default(),
             lib: Grid::default(),
             sys: Grid::default(),
             game: None,
@@ -728,8 +730,7 @@ impl App {
                     if let Some(g) = self.games.iter_mut().find(|g| g.key == key) {
                         g.last_played = Some(crate::progs::now());
                     }
-                    self.launching = Some((key, Instant::now()));
-                    self.toast(format!("{} {title}…", tr("launching")));
+                    self.launched(key, format!("{} {title}…", tr("launching")));
                 }
                 Err(e) => self.toast(format!("{} {title}: {e}", tr("launch_failed"))),
             }
@@ -773,8 +774,8 @@ impl App {
         };
         match g.play() {
             Ok(()) => {
-                self.launching = Some((key.clone(), Instant::now()));
-                self.toast(format!("{verb} {title}…"))
+                let said = format!("{verb} {title}…");
+                self.launched(key.clone(), said)
             }
             Err(e) => self.toast(format!("{} {title}: {e}", tr("launch_failed"))),
         }
@@ -1045,6 +1046,7 @@ impl App {
             || self.mods.over.is_some()
             || self.recaps.open.is_some()
             || self.events.reading.is_some()
+            || self.splash_up()
     }
 
     fn nav_mark(&self) -> NavMark {
@@ -1147,6 +1149,10 @@ impl App {
     pub(crate) fn handle(&mut self, a: Action) {
         use crate::sfx::Sound;
         crate::touch::stop(&self.ctx);
+        if self.splash_up() {
+            self.splash_input(a);
+            return;
+        }
         let snap = |app: &App| {
             (
                 app.game.is_some(),
@@ -1657,6 +1663,7 @@ impl App {
         (self.home.pos - self.home.sel as f32).abs() > 0.001
             || self.bgs.iter().any(|(_, a)| *a < 0.999)
             || self.bgs.len() > 1
+            || self.stage_moving()
             || self.toast.is_some()
             || self.scanning
             || self.steam.restart.is_some()
@@ -1731,6 +1738,7 @@ impl eframe::App for App {
         }
         let idle = self.cfg.rest.then(|| self.last_input.elapsed());
         self.calm.tick(self.dt, idle);
+        self.stage_tick(focused);
         // Back from a game: play time and achievements may have changed.
         if focused && !self.was_focused && self.last_scan.elapsed() > Duration::from_secs(30) {
             self.rescan();
@@ -1817,7 +1825,11 @@ impl eframe::App for App {
                         full.min,
                         egui::pos2(full.right(), full.bottom() - hints_h),
                     );
+                    let solid = ui.opacity();
+                    ui.multiply_opacity(self.arrived());
                     self.draw_game_page(ui, body);
+                    ui.set_opacity(solid);
+                    self.draw_landing(ui);
                 } else {
                     let side_w = crate::ui::sidebar::COLLAPSED;
                     let left = if self.cfg.sidebar_pinned {
@@ -1908,6 +1920,7 @@ impl eframe::App for App {
                 if self.osk.is_some() {
                     self.draw_osk(ui, full);
                 }
+                self.draw_splash(ui, full);
                 self.draw_toast(ui, full);
             });
         self.mods_tick();
@@ -1923,6 +1936,10 @@ impl eframe::App for App {
         self.save_later();
         let calm = !self.calm.moving();
         if focused && !calm && self.game.is_none() && self.events_moving() {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+        if focused && !calm && !self.bgs.is_empty() && self.bg_time().is_some() {
+            // The art behind drifts.
             ctx.request_repaint_after(Duration::from_millis(33));
         }
         if self.animating() {

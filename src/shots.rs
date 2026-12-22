@@ -3444,3 +3444,108 @@ fn ports_for_real() {
         h.state_mut().confirm = None;
     }
 }
+
+/// The art behind drifts: the same screens half a minute apart.
+#[test]
+#[ignore]
+fn drifting() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness_at([1600.0, 900.0], 0.033);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    h.state_mut().cfg.bg_dim = 0.2;
+    h.state_mut().handle(Action::Right);
+    snap(&mut h, &dir, "drift-0");
+    for i in 1..3 {
+        h.state_mut().calm.time += 24.0;
+        snap(&mut h, &dir, &format!("drift-{i}"));
+    }
+    h.state_mut().handle(Action::Accept);
+    snap(&mut h, &dir, "drift-game");
+}
+
+/// Depth, the card's flight there and back, and the launch screen (nothing
+/// is started under the dry run).
+#[test]
+#[ignore]
+fn stage() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness_at([1600.0, 900.0], 0.033);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    // Off the watcher's line: nothing runs.
+    let st: crate::running::Shared = Default::default();
+    h.state_mut().running = st.clone();
+    let shot = |h: &mut Harness<'static, App>, name: &str| {
+        let img = h.render().expect("render");
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).unwrap();
+            img.save(d.join(format!("{name}.png"))).unwrap();
+        }
+    };
+    let key = h
+        .state()
+        .games
+        .iter()
+        .position(|g| g.installed && g.art.hero.is_some() && g.art.logo.is_some())
+        .expect("a game with art");
+    for (shape, name) in [(Shape::Portrait, "tall"), (Shape::Landscape, "wide")] {
+        h.state_mut().cfg.shape = shape;
+        h.state_mut().cfg.festive = crate::config::Festive::Off;
+        h.state_mut().home.sel = key;
+        settle(&mut h, 30);
+        assert!(!h.state().stage_moving(), "at rest");
+        h.state_mut().handle(Action::Accept);
+        for i in 0..3 {
+            settle(&mut h, 1);
+            assert!(h.state().cover_away());
+            shot(&mut h, &format!("{name}-there-{i}"));
+        }
+        settle(&mut h, 20);
+        assert!(!h.state().stage_moving());
+        h.state_mut().handle(Action::Back);
+        for i in 0..3 {
+            settle(&mut h, 1);
+            assert!(h.state().card_away());
+            shot(&mut h, &format!("{name}-back-{i}"));
+        }
+        settle(&mut h, 20);
+        assert!(!h.state().stage_moving());
+    }
+    h.state_mut().handle(Action::Right);
+    settle(&mut h, 2);
+    shot(&mut h, "turning");
+    h.state_mut().handle(Action::Left);
+    settle(&mut h, 20);
+    // Started: the screen takes what is pressed, B puts it away.
+    h.state_mut().handle(Action::Select);
+    assert!(h.state().splash_up());
+    settle(&mut h, 3);
+    shot(&mut h, "launch-0");
+    settle(&mut h, 30);
+    shot(&mut h, "launch-1");
+    h.state_mut().handle(Action::Accept);
+    assert!(h.state().splash_up() && h.state().game.is_none());
+    h.state_mut().handle(Action::Back);
+    assert!(!h.state().splash_up());
+    settle(&mut h, 20);
+    assert!(h.state().launching.is_some(), "it goes on starting");
+    // It ran and is over: the screen goes by itself.
+    h.state_mut().launching = None;
+    let k = h.state().games[key].key.clone();
+    h.state_mut().launched(k, String::new());
+    settle(&mut h, 3);
+    h.state_mut().launching = None;
+    settle(&mut h, 20);
+    assert!(!h.state().stage_moving());
+}

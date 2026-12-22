@@ -42,6 +42,9 @@ pub enum S {
     BgHero,
     BgDim,
     BgTint,
+    BgMove,
+    Depth,
+    Splash,
     Festive,
     FestiveFx,
     FestiveColors,
@@ -114,8 +117,11 @@ const ROWS: &[Row] = &[
     Row::Item(S::Glow),
     Row::Head("s_back"),
     Row::Item(S::BgHero),
+    Row::Item(S::BgMove),
     Row::Item(S::BgDim),
     Row::Item(S::BgTint),
+    Row::Item(S::Depth),
+    Row::Item(S::Splash),
     Row::Item(S::Festive),
     Row::Item(S::FestiveFx),
     Row::Item(S::FestiveColors),
@@ -206,6 +212,8 @@ fn kind(s: S) -> Kind {
         | S::Titles
         | S::BgHero
         | S::BgTint
+        | S::Depth
+        | S::Splash
         | S::FestiveColors
         | S::Rest
         | S::Steam
@@ -269,6 +277,9 @@ fn label(s: S) -> &'static str {
         S::BgHero => "bg_hero",
         S::BgDim => "bg_dim",
         S::BgTint => "bg_tint",
+        S::BgMove => "bg_move",
+        S::Depth => "depth",
+        S::Splash => "splash",
         S::Festive => "festive",
         S::FestiveFx => "festive_fx",
         S::FestiveColors => "festive_colors",
@@ -338,6 +349,8 @@ fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
         S::Titles => &mut c.titles,
         S::BgHero => &mut c.bg_hero,
         S::BgTint => &mut c.bg_tint,
+        S::Depth => &mut c.depth,
+        S::Splash => &mut c.splash,
         S::FestiveColors => &mut c.festive_colors,
         S::Rest => &mut c.rest,
         S::Steam => &mut c.steam,
@@ -429,6 +442,10 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
             use crate::config::RarityStyle as R;
             c.rarity_style = cycle(&[R::Rim, R::Glow, R::Comet], c.rarity_style, d)
         }
+        S::BgMove => {
+            use crate::config::BgMove as M;
+            c.bg_move = cycle(&[M::Off, M::Slow, M::Faster], c.bg_move, d)
+        }
         S::GradeStyle => {
             use crate::config::GradeStyle as G;
             c.grade_style = cycle(&[G::Flow, G::Metal, G::Aurora], c.grade_style, d)
@@ -518,6 +535,14 @@ fn choice_text(c: &Config, s: S) -> &'static str {
             2 => "fe_lots",
             _ => "fe_some",
         },
+        S::BgMove => {
+            use crate::config::BgMove as M;
+            match c.bg_move {
+                M::Off => "off",
+                M::Slow => "bg_slow",
+                M::Faster => "bg_faster",
+            }
+        }
         S::GradeStyle => {
             use crate::config::GradeStyle as G;
             match c.grade_style {
@@ -617,7 +642,7 @@ fn relevant(c: &Config, s: S) -> bool {
         ),
         S::Reflection => c.orientation == Orientation::Horizontal,
         S::TiltMode => c.tilt > 0.0,
-        S::BgDim => c.bg_hero,
+        S::BgDim | S::BgMove => c.bg_hero,
         S::Account | S::Uninstalled | S::SteamLibs => c.steam,
         S::Prefixes => c.own,
         S::HubProfile | S::HubProtons => !crate::hub::local().folder.as_os_str().is_empty(),
@@ -1329,6 +1354,7 @@ impl App {
                 accent: self.accent,
                 pulse,
                 trophies: None,
+                hide: false,
             },
         );
     }
