@@ -250,6 +250,20 @@ pub fn played(all: &[Session], key: &str) -> (u64, usize) {
     (secs / 60, n)
 }
 
+/// A game known by another key from now on.
+pub fn rename(all: &Shared, old: &str, new: &str) {
+    if let Ok(mut j) = all.lock() {
+        let mut any = false;
+        for s in j.iter_mut().filter(|s| s.key == old) {
+            s.key = new.to_string();
+            any = true;
+        }
+        if any {
+            write(file(), &*j);
+        }
+    }
+}
+
 fn unix_now() -> u64 {
     crate::progs::now()
 }

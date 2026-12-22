@@ -28,6 +28,7 @@ mod music;
 mod net;
 mod news;
 mod power;
+mod port;
 mod progs;
 mod protonup;
 mod relocate;

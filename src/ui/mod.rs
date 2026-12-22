@@ -18,6 +18,7 @@ pub mod manage;
 pub mod menu;
 pub mod modules;
 pub mod osk;
+pub mod port;
 pub mod progs;
 pub mod proton;
 pub mod recap;

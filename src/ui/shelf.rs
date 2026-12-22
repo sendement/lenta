@@ -20,7 +20,7 @@ fn row(c: &Copy) -> Row {
 
 impl App {
     pub fn can_shelf(&self, key: &str) -> bool {
-        self.game_by_key(key).is_some_and(|g| g.source == Source::Own)
+        self.game_by_key(key).is_some_and(|g| g.source == Source::Own) || self.can_port(key)
     }
 
     /// No hub yet: its folder is chosen first.
@@ -36,6 +36,11 @@ impl App {
     /// The game menu's "In the hub".
     pub fn shelf_menu(&mut self, key: &str) {
         if self.shelf_no_hub() {
+            return;
+        }
+        if self.can_port(key) {
+            // Lenta's first: its recipe goes with it.
+            self.port_menu(key, Some(crate::ui::port::Next::Hub));
             return;
         }
         let Some(g) = self.game_by_key(key).cloned() else { return };

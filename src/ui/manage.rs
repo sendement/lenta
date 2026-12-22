@@ -190,7 +190,7 @@ impl App {
                 g.installed
                     && match g.source {
                         Source::Steam => g.key.starts_with("steam:") && g.steam_appid.is_some(),
-                        Source::Own | Source::Lutris => true,
+                        Source::Own | Source::Lutris | Source::Hydra => true,
                         _ => false,
                     }
             })
@@ -213,6 +213,11 @@ impl App {
         if matches!(g.source, Source::Own | Source::Lutris) {
             let g = g.clone();
             self.relocate(g);
+            return;
+        }
+        // Its records can't be changed over: Lenta's first.
+        if self.can_port(key) {
+            self.port_menu(key, Some(crate::ui::port::Next::Move));
             return;
         }
         let (Some(appid), name) = (g.steam_appid, g.title.clone()) else {

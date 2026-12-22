@@ -210,7 +210,7 @@ pub struct App {
     /// the other devices (hub.rs).
     pub story: crate::journal::Shared,
     /// What `story` was made from: sessions here, the hub's turn, games.
-    story_of: (usize, u64, usize),
+    pub(crate) story_of: (usize, u64, usize),
     journal_games: crate::journal::Games,
     /// Sessions that ended, for the next frame.
     pub(crate) ended: std::sync::Arc<std::sync::Mutex<Vec<crate::journal::Session>>>,
@@ -234,6 +234,8 @@ pub struct App {
     /// Installing, moving, uninstalling: the place picker and the job.
     pub manage: crate::ui::manage::Manage,
     pub modals: crate::ui::choose::Modals,
+    /// A game just made Lenta's own, and what for (ui/port.rs).
+    pub after_port: Option<(String, crate::ui::port::Next)>,
     /// The launcher's own collections.
     pub colls: crate::colls::Colls,
     /// Typing a text (the on-screen keyboard).
@@ -395,6 +397,7 @@ impl App {
             running: running_shared,
             watch,
             was_running: Default::default(),
+            after_port: None,
             swipe: (0.0, false, 0.0),
             launching: None,
             saves: Default::default(),
@@ -632,6 +635,7 @@ impl App {
             self.story_of.2 = usize::MAX;
             self.saves_clock();
             if s_last {
+                self.port_next();
                 self.hub_exchange();
             }
         }
@@ -782,8 +786,10 @@ impl App {
         let Ok(j) = self.story.lock() else {
             return;
         };
+        let s = crate::progs::Store::load();
         for g in self.games.iter_mut().filter(|g| g.source == Source::Own) {
-            let (minutes, _) = crate::journal::played(&j, &g.key);
+            let before = crate::progs::id_of(&g.key).and_then(|id| s.program(id)).map_or(0, |p| p.played_before);
+            let minutes = crate::journal::played(&j, &g.key).0 + before;
             g.playtime_min = (minutes > 0).then_some(minutes);
         }
     }

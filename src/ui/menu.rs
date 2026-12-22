@@ -56,6 +56,8 @@ enum Item {
     Saves,
     /// The game itself, to the hub or from it.
     Shelf,
+    /// A game of Lutris's or Hydra's made Lenta's own.
+    Port,
 }
 
 impl App {
@@ -114,6 +116,9 @@ impl App {
                             format!(": {n} {}", tr("sh_gb"))
                         };
                         v.push((Item::Shaders, format!("{}{now}", tr("sh_menu")), None));
+                    }
+                    if self.can_port(key) {
+                        v.push((Item::Port, tr("pt_menu").to_string(), None));
                     }
                     if self.can_shelf(key) {
                         v.push((Item::Shelf, tr(if g.installed { "gh_menu" } else { "gh_back" }).to_string(), None));
@@ -197,6 +202,10 @@ impl App {
             (Item::Move, MenuFor::Game(k)) => {
                 self.menu = None;
                 self.manage_move(&k);
+            }
+            (Item::Port, MenuFor::Game(k)) => {
+                self.menu = None;
+                self.port_menu(&k, None);
             }
             (Item::Shelf, MenuFor::Game(k)) => {
                 self.menu = None;

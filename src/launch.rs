@@ -378,6 +378,17 @@ impl Launch {
         }
     }
 
+    /// A game became Lenta's own: the modules' parts go with it (its line
+    /// was the launcher's).
+    pub fn rename(&mut self, old: &str, new: &str) -> Result<(), String> {
+        let Some(s) = self.games.remove(old) else { return Ok(()) };
+        if !s.parts.is_empty() {
+            self.games.insert(new.to_string(), Start { parts: s.parts, ..Default::default() });
+        }
+        self.save(old)?;
+        self.save(new)
+    }
+
     /// Keep it on disk, with the game's file for the script.
     pub fn save(&self, key: &str) -> Result<(), String> {
         if dry() {

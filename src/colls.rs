@@ -218,6 +218,16 @@ impl Colls {
         }
     }
 
+    pub fn rename(&mut self, old: &str, new: &str) {
+        for c in &mut self.list {
+            for k in c.games.iter_mut().chain(&mut c.hide).filter(|k| *k == old) {
+                *k = new.to_string();
+            }
+            let mut seen = std::collections::HashSet::new();
+            c.games.retain(|k| seen.insert(k.clone()));
+        }
+    }
+
     pub fn save(&self) -> Result<(), String> {
         let Some(path) = &self.path else {
             return Ok(());
@@ -340,6 +350,8 @@ mod tests {
         let back = Colls::load_from(path);
         assert_eq!(back.list, cs.list);
         assert_eq!(back.list[0].games, vec!["lutris:3".to_string()]);
+        cs.rename("lutris:3", "own:1");
+        assert_eq!(cs.list[0].games, vec!["own:1".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

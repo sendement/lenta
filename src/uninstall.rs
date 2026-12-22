@@ -191,7 +191,7 @@ pub fn heroic_forget(root: &Path, runner: &str, app: &str) -> Result<(), String>
 
 // ------------------------------------------------------------------ Lutris
 
-fn lutris_id(key: &str) -> Option<i64> {
+pub(crate) fn lutris_id(key: &str) -> Option<i64> {
     key.strip_prefix("lutris:")?.parse().ok()
 }
 
@@ -304,7 +304,7 @@ fn own_plan(g: &Game) -> Result<Plan, String> {
 // ------------------------------------------------------------------ Hydra
 
 /// The Hydra folder the game is from and its id there ("steam:570940").
-fn hydra_ids(g: &Game) -> Result<(PathBuf, String), String> {
+pub(crate) fn hydra_ids(g: &Game) -> Result<(PathBuf, String), String> {
     let id = g.key.strip_prefix("hydra:").ok_or("bad key")?.to_string();
     let roots = crate::sources::hydra::roots();
     let root = roots
@@ -316,7 +316,7 @@ fn hydra_ids(g: &Game) -> Result<(PathBuf, String), String> {
     Ok((root, id))
 }
 
-fn hydra_records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+pub(crate) fn hydra_records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let scratch = crate::net::cache_dir().join("hydra-db-plan");
     crate::sources::hydra::read_db(&root.join("hydra-db"), &scratch)
 }

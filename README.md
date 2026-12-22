@@ -145,6 +145,11 @@ goes with all of it. Moving deletes the original only after a check. A game
 moved away stays in the list: Play offers to bring it back, on another device
 it is set up by its recipe.
 
+**Lutris's and Hydra's games** can be made Lenta's own (the game's menu, also
+on the way to moving one): the same files, prefix, Proton, arguments and
+variables, where they are, with the time, diary, covers and collections. The
+launcher keeps the game in its library as not installed.
+
 **Events** keeps what happened. The **diary** lists every session Lenta saw:
 when, how long, what was earned in it and the grade it reached. **Figures**
 sum a day, a week, a month or all time: hours, sessions, achievements,

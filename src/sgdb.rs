@@ -649,12 +649,24 @@ pub fn set_pick(game: &str, kind: ArtKind, url: Option<&str>) -> Result<(), Stri
         }
     }
     all.retain(|_, m| !m.is_empty());
+    write_picks(&all)
+}
+
+/// A game's pictures go with it to its new key.
+pub fn rename(old: &str, new: &str) -> Result<(), String> {
+    let mut all = picks();
+    let Some(m) = all.remove(old) else { return Ok(()) };
+    all.entry(new.to_string()).or_insert(m);
+    write_picks(&all)
+}
+
+fn write_picks(all: &std::collections::HashMap<String, std::collections::HashMap<String, String>>) -> Result<(), String> {
     let p = picks_path();
     std::fs::create_dir_all(p.parent().ok_or("no data dir")?).map_err(|e| e.to_string())?;
     let tmp = p.with_extension("tmp");
     std::fs::write(
         &tmp,
-        serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?,
+        serde_json::to_string_pretty(all).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &p).map_err(|e| e.to_string())

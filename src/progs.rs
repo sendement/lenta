@@ -45,6 +45,9 @@ pub struct Program {
     pub steam_id: Option<u32>,
     /// The shader cache's size limit, GB (0: the driver's own).
     pub shader_gb: u32,
+    /// Minutes played in the launcher it came from (port.rs), beyond what
+    /// the journal knows.
+    pub played_before: u64,
 }
 
 /// The environment that gives the driver's shader cache `gb` gigabytes:

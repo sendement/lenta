@@ -3315,6 +3315,7 @@ fn shelf_for_real() {
     assert!(shelf::list().unwrap().is_empty());
     std::fs::remove_dir_all(tmp).unwrap();
     std::fs::remove_dir_all(disk).unwrap();
+    unsafe { std::env::remove_var("LENTA_DATA") };
 }
 
 /// Without a hub "To the hub…" is there all the same and leads to
@@ -3338,6 +3339,7 @@ fn shelf_without_hub() {
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
     let g = h.state().games.iter().find(|g| g.source == crate::game::Source::Own && g.installed).unwrap().clone();
+    // Run by itself: a hub of another test in this process is remembered.
     assert!(!crate::hub::active());
     h.state_mut().open_menu(crate::ui::menu::MenuFor::Game(g.key.clone()), None);
     snap(&mut h, &dir, "nohub-menu");
@@ -3345,4 +3347,100 @@ fn shelf_without_hub() {
     h.state_mut().shelf_menu(&g.key);
     snap(&mut h, &dir, "nohub-pick");
     std::fs::remove_dir_all(tmp).unwrap();
+}
+
+/// Made-up Lutris and Hydra games made Lenta's own, in temporary folders;
+/// then the windows for this machine's (dry run).
+///   cargo test ports_for_real -- --ignored --nocapture
+#[test]
+#[ignore]
+fn ports_for_real() {
+    use crate::game::Source;
+    use crate::progs::Store;
+    use crate::{port, progs, uninstall};
+    let tmp = std::env::temp_dir().join(format!("lenta-port-{}", std::process::id()));
+    let (lu, hy) = (tmp.join("lutris"), tmp.join("hydra"));
+    let game = tmp.join("G");
+    for d in [game.clone(), tmp.join("pfx/drive_c"), lu.join("games"), hy.join("wine-prefixes/7/drive_c")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(game.join("a.exe"), "a").unwrap();
+    std::fs::write(game.join("b.exe"), "b").unwrap();
+    unsafe {
+        std::env::set_var("LENTA_DATA", tmp.join("data"));
+        std::env::set_var("LENTA_LUTRIS_ROOT", &lu);
+    }
+    let yml = format!("game:\n  exe: {0}/a.exe\n  prefix: {1}/pfx\n  args: -x\nwine:\n  version: system\n", game.display(), tmp.display());
+    std::fs::write(lu.join("games/g-1.yml"), yml).unwrap();
+    let db = rusqlite::Connection::open(lu.join("pga.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, runner TEXT, directory TEXT, playtime REAL, lastplayed INTEGER, service TEXT, configpath TEXT, installed INTEGER, installed_at INTEGER);
+         INSERT INTO games VALUES (1, 'My G', 'g', 'wine', '', 2.5, 1700000000, NULL, 'g-1', 1, 5);",
+    )
+    .unwrap();
+    let g = crate::sources::lutris::games().remove(0);
+    assert!(port::can(&g));
+    let s = port::look(&g).unwrap();
+    progs::edit(|st| _ = port::put(st, &g, &s, 150)).unwrap();
+    port::forget(&g).unwrap();
+    assert!(crate::sources::lutris::games().is_empty());
+    let own = progs::games().remove(0);
+    assert_eq!((own.title.as_str(), own.source, own.installed, own.last_played), ("My G", Source::Own, true, Some(1700000000)));
+    let st = Store::load();
+    assert_eq!((st.programs[0].args.as_str(), st.programs[0].played_before, st.prefixes[0].runner.as_str()), ("-x", 150, "wine"));
+    // Again (it hadn't been forgotten there): not a second one.
+    progs::edit(|st| _ = port::put(st, &g, &s, 150)).unwrap();
+    assert_eq!(Store::load().programs, st.programs);
+    // Hydra's record: forgotten, the rest of its base as it was.
+    let rec = serde_json::json!({"title": "H", "executablePath": game.join("b.exe"), "playTimeInMilliseconds": 600000, "isDeleted": false});
+    crate::sources::hydra::tests::fake(&hy, &[("!games!steam:7", rec.clone()), ("!games!steam:8", rec.clone())]);
+    let all = uninstall::hydra_records(&hy).unwrap();
+    let h = crate::sources::hydra::from_db(&hy, &all).into_iter().find(|g| g.key == "hydra:steam:7").unwrap();
+    assert!(port::can(&h));
+    let s = port::hydra(&rec, &hy, "steam:7").unwrap();
+    progs::edit(|st| _ = port::put(st, &h, &s, 10)).unwrap();
+    uninstall::hydra_forget(&hy, "steam:7", false).unwrap();
+    let left = crate::sources::hydra::from_db(&hy, &uninstall::hydra_records(&hy).unwrap());
+    assert_eq!(left.iter().map(|g| g.installed).filter(|i| *i).count(), 1);
+    let p = Store::load().programs[1].clone();
+    assert_eq!((p.steam_id, p.prefix), (Some(7), hy.join("wine-prefixes/7")));
+    assert!(game.join("a.exe").is_file() && game.join("b.exe").is_file());
+    // The diary goes on under the new key, on the disk too.
+    let ses = |key: &str| crate::journal::Session { key: key.into(), start: 1, secs: 600, ..Default::default() };
+    let j: crate::journal::Shared = std::sync::Arc::new(std::sync::Mutex::new(vec![ses("lutris:1"), ses("lutris:11")]));
+    unsafe { std::env::remove_var("LENTA_DRY_RUN") };
+    crate::journal::rename(&j, "lutris:1", "own:5");
+    let disk = crate::journal::load();
+    assert_eq!(disk.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["own:5", "lutris:11"]);
+    unsafe {
+        std::env::remove_var("LENTA_DATA");
+        std::env::remove_var("LENTA_LUTRIS_ROOT");
+    }
+    std::fs::remove_dir_all(tmp).unwrap();
+
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1600.0, 900.0]);
+    h.state_mut().cfg.lang = crate::i18n::Lang::Ru;
+    crate::i18n::set(crate::i18n::Lang::Ru);
+    for _ in 0..300 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let games: Vec<_> = h.state().games.iter().filter(|g| port::can(g)).cloned().collect();
+    for g in games {
+        println!("{} ({}): {:?}", g.title, g.source.name(), port::look(&g));
+        h.state_mut().port_menu(&g.key, (g.source == Source::Hydra).then_some(crate::ui::port::Next::Move));
+        for _ in 0..100 {
+            settle(&mut h, 1);
+            if h.state().confirm.is_some() || h.state().modals.choose.is_some() {
+                break;
+            }
+        }
+        snap(&mut h, &dir, &format!("port-{}", g.source.name()));
+        assert!(h.state().confirm.is_some());
+        h.state_mut().confirm = None;
+    }
 }
