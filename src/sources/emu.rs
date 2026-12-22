@@ -158,41 +158,21 @@ pub fn save_of(prefix: &Path, appid: u32) -> Option<Save> {
 }
 
 /// The Steam app id a game folder names: steam_appid.txt, or an
-/// emulator's settings (AppId=…). Looks a few levels down.
+/// emulator's settings (AppId=…); the one nearest to the folder.
 pub fn appid_in(dir: &Path) -> Option<u32> {
-    let mut queue = vec![(dir.to_path_buf(), 0)];
-    let mut seen = 0;
-    while let Some((d, depth)) = queue.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        for e in rd.flatten() {
-            seen += 1;
-            if seen > 4000 {
-                return None;
-            }
-            let p = e.path();
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            if p.is_dir() {
-                if depth < 3 && !name.starts_with('.') {
-                    queue.push((p, depth + 1));
-                }
-                continue;
-            }
+    crate::gamedir::search(dir, |_, files| {
+        files.iter().find_map(|(name, p)| {
             let id = match name.as_str() {
-                "steam_appid.txt" => std::fs::read_to_string(&p)
+                "steam_appid.txt" => std::fs::read_to_string(p)
                     .ok()
                     .and_then(|s| s.trim().parse().ok()),
                 "steam_emu.ini" | "codex.ini" | "rune.ini" | "steam_api.ini" | "onlinefix.ini"
-                | "cream_api.ini" | "ds.ini" => ini_appid(&p),
+                | "cream_api.ini" | "ds.ini" => ini_appid(p),
                 _ => None,
             };
-            if let Some(id) = id.filter(|&i: &u32| i > 0) {
-                return Some(id);
-            }
-        }
-    }
-    None
+            id.filter(|&i: &u32| i > 0)
+        })
+    })
 }
 
 fn ini_appid(p: &Path) -> Option<u32> {
@@ -207,40 +187,10 @@ fn ini_appid(p: &Path) -> Option<u32> {
     })
 }
 
-/// Folders games keep their exe in below their own (Binaries/Win64…).
-pub fn is_bin_dir(d: &Path) -> bool {
-    const SUB: [&str; 12] = [
-        "bin", "bin32", "bin64", "binaries", "win32", "win64", "x86", "x64", "x86_64", "retail",
-        "release", "shipping",
-    ];
-    d.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| SUB.contains(&n.to_lowercase().as_str()))
-}
-
-/// [`appid_in`] of the exe's folder, then up past Binaries/Win64-like
-/// folders and one more (the game's own root) — never into the folder
-/// that holds other games too.
+/// [`appid_in`] of the exe's folder, then of the whole game's.
 pub fn appid_near(dir: &Path) -> Option<u32> {
-    let mut d = dir;
-    let mut climbed = false;
-    loop {
-        if let Some(id) = appid_in(d) {
-            return Some(id);
-        }
-        if is_bin_dir(d) {
-            climbed = true;
-            d = d.parent()?;
-        } else if climbed {
-            d = d.parent()?;
-            if is_bin_dir(d) {
-                return None;
-            }
-            return appid_in(d);
-        } else {
-            return None;
-        }
-    }
+    let root = crate::gamedir::root(dir);
+    appid_in(dir).or_else(|| (root != dir).then(|| appid_in(&root)).flatten())
 }
 
 /// This game's app id and emulator save, from its prefix and folder. A

@@ -828,7 +828,7 @@ impl App {
             return None;
         }
         let id = g.store_appid.or(g.emu.as_ref().map(|e| e.appid))?;
-        let m = crate::gse::missing_for(g.install_dir.as_deref());
+        let m = crate::gse::missing_for(g.install_dir.as_deref(), id);
         (!m.is_empty()).then_some((id, m))
     }
 

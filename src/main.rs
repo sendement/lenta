@@ -13,6 +13,7 @@ mod downgrade;
 mod fanfare;
 mod fonts;
 mod game;
+mod gamedir;
 mod gse;
 mod hub;
 mod i18n;

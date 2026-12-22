@@ -15,8 +15,7 @@ pub struct Missing {
 }
 
 fn is_steam_api(name: &str) -> bool {
-    let n = name.to_lowercase();
-    n == "steam_api64.dll" || n == "steam_api.dll"
+    name == "steam_api64.dll" || name == "steam_api.dll"
 }
 
 /// Is `d` (holding steam_api*.dll) set up for GSE: a steam_settings
@@ -35,56 +34,29 @@ fn gse_settings(d: &Path) -> Option<PathBuf> {
     ours.iter().any(|f| s.join(f).is_file()).then_some(s)
 }
 
-/// The GSE settings folders in a game's folder (a few levels down) that
-/// have no achievements list.
-pub fn missing(dir: &Path) -> Vec<Missing> {
-    let mut out = Vec::new();
-    let mut queue = vec![(dir.to_path_buf(), 0)];
-    let mut seen = 0;
-    while let Some((d, depth)) = queue.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        let mut has_api = false;
-        for e in rd.flatten() {
-            seen += 1;
-            if seen > 4000 {
-                return out;
-            }
-            let name = e.file_name().to_string_lossy().to_string();
-            let p = e.path();
-            if p.is_dir() {
-                if depth < 4 && !name.starts_with('.') && name != "steam_settings" {
-                    queue.push((p, depth + 1));
-                }
-            } else if is_steam_api(&name) {
-                has_api = true;
-            }
-        }
-        if has_api
-            && let Some(s) = gse_settings(&d)
-            && !s.join("achievements.json").is_file()
-        {
-            out.push(Missing { dir: s });
-        }
-    }
-    out.sort_by(|a, b| a.dir.cmp(&b.dir));
-    out
-}
-
-/// Where to look for a game: its folder, or above Binaries/Win64.
-pub fn missing_for(install_dir: Option<&Path>) -> Vec<Missing> {
+/// Where a game's GSE lacks the achievements list: anywhere in its folder,
+/// but not in a copy of the crack put by, nor where another game's id is.
+pub fn missing_for(install_dir: Option<&Path>, appid: u32) -> Vec<Missing> {
     let Some(d) = install_dir else {
         return Vec::new();
     };
-    let mut root = d;
-    while crate::sources::emu::is_bin_dir(root) {
-        match root.parent() {
-            Some(p) => root = p,
-            None => break,
+    let root = crate::gamedir::root(d);
+    let mut out = Vec::new();
+    crate::gamedir::search(&root, |d, files| {
+        if files.iter().any(|(n, _)| is_steam_api(n))
+            && !crate::gamedir::is_put_by(&root, d)
+            && let Some(dir) = gse_settings(d)
+            && !dir.join("achievements.json").is_file()
+            && std::fs::read_to_string(dir.join("steam_appid.txt"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .is_none_or(|id| id == appid)
+        {
+            out.push(Missing { dir });
         }
-    }
-    missing(root)
+        None::<()>
+    });
+    out
 }
 
 fn icon_name(url: &str) -> String {
@@ -196,7 +168,7 @@ mod tests {
         let other = t.join("Engine/Bin");
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("steam_api.dll"), "").unwrap();
-        let m = missing_for(Some(&bin));
+        let m = missing_for(Some(&bin), 7);
         assert_eq!(
             m,
             vec![Missing {
@@ -204,7 +176,28 @@ mod tests {
             }]
         );
         std::fs::write(bin.join("steam_settings/achievements.json"), "[]").unwrap();
-        assert!(missing_for(Some(&bin)).is_empty());
+        assert!(missing_for(Some(&bin), 7).is_empty());
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// Unreal keeps Steam's library in the engine, beside the project.
+    #[test]
+    fn finds_gse_in_unreal() {
+        let t = std::env::temp_dir().join(format!("lenta-gse-ue-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let sub = "Engine/Binaries/ThirdParty/Steamworks/Steamv151/Win64";
+        let bin = t.join("b1/Binaries/Win64");
+        std::fs::create_dir_all(&bin).unwrap();
+        for d in [t.join(sub), t.join("_crack").join(sub)] {
+            std::fs::create_dir_all(d.join("steam_settings")).unwrap();
+            std::fs::write(d.join("steam_api64.dll"), "").unwrap();
+            std::fs::write(d.join("steam_settings/steam_appid.txt"), "2358720").unwrap();
+        }
+        let dir = t.join(sub).join("steam_settings");
+        assert_eq!(missing_for(Some(&bin), 2358720), [Missing { dir }]);
+        // Another game's.
+        assert!(missing_for(Some(&bin), 7).is_empty());
+        assert_eq!(crate::sources::emu::appid_near(&bin), Some(2358720));
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -234,7 +227,7 @@ mod live {
     fn real_game() {
         let dir = std::path::PathBuf::from(std::env::var("LENTA_GSE_GAME").unwrap());
         let id: u32 = std::env::var("LENTA_GSE_APPID").unwrap().parse().unwrap();
-        let m = super::missing_for(Some(&dir));
+        let m = super::missing_for(Some(&dir), id);
         println!("{m:?}");
         for x in &m {
             println!("{} → {:?}", x.dir.display(), super::write(x, id));
