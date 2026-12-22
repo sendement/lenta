@@ -2641,3 +2641,131 @@ fn hub_meets() {
     assert_eq!(*got.borrow(), dirs::home_dir());
     std::fs::remove_dir_all(tmp).unwrap();
 }
+
+/// A made-up own game moved for real between two file systems and back
+/// (all in temporary folders), stopped half way, and in use.
+///   cargo test relocates_for_real -- --ignored --nocapture
+#[test]
+#[ignore]
+fn relocates_for_real() {
+    use crate::progs::{Prefix, Program, Store};
+    use crate::relocate;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let tmp = std::env::temp_dir().join(format!("lenta-move-{}", std::process::id()));
+    // Not a tmpfs, so that it is another file system than /tmp's.
+    let far = dirs::cache_dir().unwrap().join(format!("lenta-move-{}", std::process::id()));
+    unsafe {
+        std::env::remove_var("LENTA_DRY_RUN");
+        std::env::set_var("LENTA_DATA", tmp.join("data"));
+    }
+    let (game, pfx) = (tmp.join("My Game"), tmp.join("pfx one"));
+    std::fs::create_dir_all(game.join("bin")).unwrap();
+    std::fs::create_dir_all(pfx.join("drive_c/users")).unwrap();
+    std::fs::create_dir_all(pfx.join("dosdevices")).unwrap();
+    std::fs::create_dir_all(&far).unwrap();
+    std::os::unix::fs::symlink("../drive_c", pfx.join("dosdevices/c:")).unwrap();
+    let body: Vec<u8> = (0..40u32 << 20).map(|i| (i * 31 >> 7) as u8).collect();
+    std::fs::write(game.join("bin/g.exe"), &body).unwrap();
+    std::fs::write(pfx.join("drive_c/users/save"), "save").unwrap();
+    Store {
+        prefixes: vec![Prefix { name: "one".into(), path: pfx.clone(), runner: "wine".into() }],
+        programs: vec![Program {
+            id: 1,
+            title: "G".into(),
+            exe: game.join("bin/g.exe"),
+            args: format!("-dir \"{}/bin\"", game.display()),
+            prefix: pfx.clone(),
+            ..Default::default()
+        }],
+    }
+    .save()
+    .unwrap();
+    let g = crate::progs::games().remove(0);
+    let from = relocate::sources(&g, Some(&game));
+    assert_eq!(from, [(game.clone(), false), (pfx.clone(), true)]);
+    let plan = relocate::plan(&from, &far).unwrap();
+    let whole = |g: &std::path::Path, p: &std::path::Path| {
+        assert_eq!(std::fs::read(g.join("bin/g.exe")).unwrap(), body);
+        assert_eq!(std::fs::read(p.join("dosdevices/c:/users/save")).unwrap(), b"save");
+        let s = Store::load();
+        assert_eq!(s.programs[0].exe, g.join("bin/g.exe"));
+        assert_eq!(s.programs[0].args, format!("-dir \"{}/bin\"", g.display()));
+        assert_eq!((&*s.programs[0].prefix, &*s.prefixes[0].path), (p, p));
+    };
+    let stop = AtomicBool::new(false);
+    // Stopped half way: nothing left there, all as it was.
+    let r = relocate::run(&plan, &[], &|p| if p.done > 0 { stop.store(true, Ordering::Relaxed) }, &stop);
+    println!("stopped: {r:?}");
+    assert!(r.is_err() && !far.join("My Game").exists());
+    whole(&game, &pfx);
+    stop.store(false, Ordering::Relaxed);
+    // Something of Wine's runs in the prefix.
+    let mut busy = std::process::Command::new("sleep").arg("20").env("WINEPREFIX", &pfx).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(relocate::run(&plan, &[], &|_| {}, &stop).is_err());
+    busy.kill().unwrap();
+    busy.wait().unwrap();
+    // Played during the copying.
+    let save = pfx.join("drive_c/users/save");
+    let r = relocate::run(
+        &plan,
+        &[],
+        &|p| if p.done > 0 { std::fs::write(&save, "save").unwrap() },
+        &stop,
+    );
+    println!("played: {r:?}");
+    assert!(r.is_err() && !far.join("My Game").exists());
+    whole(&game, &pfx);
+    // There, on one file system by renaming, and back.
+    assert_eq!(relocate::run(&plan, &[], &|_| {}, &stop), Ok(None));
+    assert!(!game.exists() && !pfx.exists());
+    let there = (far.join("My Game"), far.join("Prefixes/pfx one"));
+    whole(&there.0, &there.1);
+    let g = crate::progs::games().remove(0);
+    for (folder, base) in [(there.0.clone(), far.join("near")), (far.join("near/My Game"), tmp.clone())] {
+        let g = crate::progs::Store::load().programs.first().map(|_| crate::progs::games().remove(0)).unwrap_or(g.clone());
+        let plan = relocate::plan(&relocate::sources(&g, Some(&folder)), &base).unwrap();
+        assert_eq!(relocate::run(&plan, &[], &|_| {}, &stop), Ok(None));
+        whole(&base.join("My Game"), &base.join("Prefixes/pfx one"));
+    }
+    std::fs::remove_dir_all(tmp).unwrap();
+    std::fs::remove_dir_all(far).unwrap();
+}
+
+/// The windows of moving an own and a Lutris game (dry run).
+#[test]
+#[ignore]
+fn relocate_windows() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness([1600.0, 900.0]);
+    h.state_mut().cfg.lang = crate::i18n::Lang::Ru;
+    crate::i18n::set(crate::i18n::Lang::Ru);
+    for _ in 0..300 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    use crate::game::Source;
+    let games: Vec<_> = h
+        .state()
+        .games
+        .iter()
+        .filter(|g| g.installed && matches!(g.source, Source::Own | Source::Lutris))
+        .cloned()
+        .collect();
+    for g in games {
+        let n = g.key.replace(':', "-");
+        h.state_mut().manage_move(&g.key);
+        snap(&mut h, &dir, &format!("move-{n}-where"));
+        let c = h.state().modals.choose.as_ref();
+        println!("{}: {:?}", g.title, c.map(|c| (c.title.clone(), c.rows.clone())));
+        h.state_mut().handle(Action::Accept);
+        snap(&mut h, &dir, &format!("move-{n}-ask"));
+        println!("   asked {} toast", h.state().confirm.is_some());
+        h.state_mut().confirm = None;
+        h.state_mut().modals.choose = None;
+        assert!(h.state().manage.job.is_none());
+    }
+}

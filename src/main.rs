@@ -29,6 +29,7 @@ mod news;
 mod power;
 mod progs;
 mod protonup;
+mod relocate;
 mod running;
 mod sandbox;
 mod scale;

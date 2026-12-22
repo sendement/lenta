@@ -186,7 +186,14 @@ impl App {
 
     pub fn can_move(&self, key: &str) -> bool {
         self.game_by_key(key)
-            .is_some_and(|g| g.installed && g.key.starts_with("steam:") && g.steam_appid.is_some())
+            .is_some_and(|g| {
+                g.installed
+                    && match g.source {
+                        Source::Steam => g.key.starts_with("steam:") && g.steam_appid.is_some(),
+                        Source::Own | Source::Lutris => true,
+                        _ => false,
+                    }
+            })
     }
 
     pub fn can_uninstall(&self, key: &str) -> bool {
@@ -203,6 +210,11 @@ impl App {
         let Some(g) = self.game_by_key(key) else {
             return;
         };
+        if matches!(g.source, Source::Own | Source::Lutris) {
+            let g = g.clone();
+            self.relocate(g);
+            return;
+        }
         let (Some(appid), name) = (g.steam_appid, g.title.clone()) else {
             return;
         };

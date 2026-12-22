@@ -66,7 +66,7 @@ pub fn space(p: &Path) -> Option<(u64, u64)> {
     Some((s.f_bavail as u64 * f, s.f_blocks as u64 * f))
 }
 
-fn dev(p: &Path) -> Option<u64> {
+pub(crate) fn dev(p: &Path) -> Option<u64> {
     std::fs::metadata(p).ok().map(|m| m.dev())
 }
 
@@ -153,6 +153,12 @@ pub fn fs_of(p: &Path) -> Option<String> {
         .filter(|(_, m, _)| p.starts_with(m))
         .max_by_key(|(_, m, _)| m.as_os_str().len())
         .map(|(_, _, f)| f.clone())
+}
+
+/// Something is mounted right there.
+pub fn is_mount(p: &Path) -> bool {
+    let text = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    mount_list(&text).iter().any(|(_, m, _)| m == p)
 }
 
 /// No Unix links or modes there: Proton prefixes can't live on it, and a
@@ -564,7 +570,7 @@ pub fn copy_tree(
     }
 }
 
-fn remove_any(p: &Path) -> Result<(), String> {
+pub(crate) fn remove_any(p: &Path) -> Result<(), String> {
     let m = match p.symlink_metadata() {
         Ok(m) => m,
         Err(_) => return Ok(()),

@@ -72,6 +72,15 @@ pub fn config_file(id: i64) -> Option<PathBuf> {
     None
 }
 
+/// The places a config of this Lutris's may be in.
+pub fn config_places_of(root: &Path, name: &str) -> Vec<PathBuf> {
+    let flatpak = roots().iter().any(|(r, f)| r == root && *f);
+    if std::env::var_os("LENTA_LUTRIS_ROOT").is_some() || !roots().iter().any(|(r, _)| r == root) {
+        return vec![root.join(format!("games/{name}.yml"))];
+    }
+    config_places(root, flatpak, name)
+}
+
 fn config_places(root: &Path, flatpak: bool, name: &str) -> Vec<PathBuf> {
     let mut places = vec![root.join(format!("games/{name}.yml"))];
     let conf = if flatpak {

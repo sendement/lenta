@@ -89,7 +89,12 @@ impl App {
                     v.push((Item::CancelJob, tr("mg_cancel").to_string(), None));
                 } else {
                     if self.can_move(key) {
-                        v.push((Item::Move, tr("mg_move_dots").to_string(), None));
+                        let what = if g.source == crate::game::Source::Steam {
+                            "mg_move_dots"
+                        } else {
+                            "rl_dots"
+                        };
+                        v.push((Item::Move, tr(what).to_string(), None));
                     }
                     if g.source == crate::game::Source::Own {
                         v.push((Item::ProgSettings, tr("pg_settings").to_string(), None));
