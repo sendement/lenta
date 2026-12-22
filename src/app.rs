@@ -689,8 +689,7 @@ impl App {
         if g.source == Source::Own {
             let key = g.key.clone();
             if !g.installed {
-                self.toast(tr("pg_exe_missing"));
-                self.program_settings(&key);
+                self.shelf_or_settings(&key);
                 return;
             }
             let id = crate::progs::gameid(g.store_appid);

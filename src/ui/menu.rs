@@ -54,6 +54,8 @@ enum Item {
     Shaders,
     /// Its saves in the hub.
     Saves,
+    /// The game itself, to the hub or from it.
+    Shelf,
 }
 
 impl App {
@@ -112,6 +114,9 @@ impl App {
                             format!(": {n} {}", tr("sh_gb"))
                         };
                         v.push((Item::Shaders, format!("{}{now}", tr("sh_menu")), None));
+                    }
+                    if self.can_shelf(key) {
+                        v.push((Item::Shelf, tr(if g.installed { "gh_menu" } else { "gh_back" }).to_string(), None));
                     }
                     if self.can_saves(key) {
                         v.push((Item::Saves, tr("sv_menu").to_string(), None));
@@ -192,6 +197,10 @@ impl App {
             (Item::Move, MenuFor::Game(k)) => {
                 self.menu = None;
                 self.manage_move(&k);
+            }
+            (Item::Shelf, MenuFor::Game(k)) => {
+                self.menu = None;
+                self.shelf_menu(&k);
             }
             (Item::Saves, MenuFor::Game(k)) => {
                 self.menu = None;

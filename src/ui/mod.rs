@@ -23,6 +23,7 @@ pub mod proton;
 pub mod recap;
 pub mod relocate;
 pub mod saves;
+pub mod shelf;
 pub mod ribbon;
 pub mod settings;
 pub mod sgdb;

@@ -153,6 +153,22 @@ pub fn set_state(w: &What, f: impl FnOnce(&mut State)) -> Result<(), String> {
     hub::write(&states_file(), &all)
 }
 
+/// The files of what is in this prefix came from elsewhere, with saves of
+/// any age among them: they don't follow what was here.
+pub fn forget(prefix: &Path) {
+    let mut all = states();
+    let of = format!("|{}", prefix.display());
+    let mut any = false;
+    for (_, s) in all.iter_mut().filter(|(k, _)| k.ends_with(&of)) {
+        s.base.clear();
+        s.hash.clear();
+        any = true;
+    }
+    if any && let Err(e) = hub::write(&states_file(), &all) {
+        eprintln!("lenta: saves: {e}");
+    }
+}
+
 /// A game was moved: its state goes with its prefix.
 pub fn follow(moved: impl Fn(&Path) -> Option<PathBuf>) {
     let all = states();

@@ -130,6 +130,13 @@ game on another device, Lenta offers to set it up the same way, without a
 network if all of it is in the hub. A prefix can also be put there whole, from
 the game's settings, and unpacked from Settings → Prefixes.
 
+**Whole games** can be copied or moved to the hub and from it (own programs:
+the game's menu, the Own tab's *From the hub*). A game goes as a plain folder,
+and copying it again takes only what changed; one that lives inside its prefix
+goes with all of it. Moving deletes the original only after a check. A game
+moved away stays in the list: Play offers to bring it back, on another device
+it is set up by its recipe.
+
 **Events** keeps what happened. The **diary** lists every session Lenta saw:
 when, how long, what was earned in it and the grade it reached. **Figures**
 sum a day, a week, a month or all time: hours, sessions, achievements,

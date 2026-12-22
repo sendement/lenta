@@ -472,7 +472,7 @@ pub const CANCELLED: &str = "cancelled";
 pub const NO_LINKS: &str = "no-links";
 
 /// Copy one file in pieces (in the kernel when it can), reporting.
-fn copy_file(
+pub(crate) fn copy_file(
     src: &Path,
     dst: &Path,
     report: &mut dyn FnMut(u64),
@@ -532,8 +532,11 @@ fn copy_file(
         report(n as u64);
     }
     to.sync_all().map_err(|e| e.to_string())?;
-    std::fs::set_permissions(dst, std::fs::Permissions::from_mode(meta.mode() & 0o7777))
-        .map_err(|e| e.to_string())
+    match std::fs::set_permissions(dst, std::fs::Permissions::from_mode(meta.mode() & 0o7777)) {
+        // exFAT has no modes to set.
+        Err(e) if !fs_of(dst).is_some_and(|f| plain_fs(&f)) => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 /// Copy a tree as it is: folders, files with their modes, links as links

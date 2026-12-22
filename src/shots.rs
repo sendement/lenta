@@ -2660,6 +2660,26 @@ fn hub_meets() {
     h.state_mut().program_settings(&g.key);
     snap(&mut h, &dir, "kit-program");
     h.state_mut().modals.choose = None;
+    let c = |title: &str, whole| crate::shelf::Copy {
+        title: title.into(),
+        whole,
+        bytes: 152 << 30,
+        device_name: "rog-ally".into(),
+        time: now,
+        ..Default::default()
+    };
+    let game = h.state().game_by_key(&g.key).unwrap().clone();
+    h.state_mut().shelf_give_menu(game, vec![c(&g.title, true)]);
+    snap(&mut h, &dir, "shelf-give");
+    h.state_mut().handle(Action::Accept);
+    snap(&mut h, &dir, "shelf-ask");
+    h.state_mut().confirm = None;
+    h.state_mut().modals.choose = None;
+    h.state_mut().shelf_open(vec![c("Black Myth Wukong", true), c("Dark Souls", false)]);
+    snap(&mut h, &dir, "shelf-list");
+    h.state_mut().handle(Action::Accept);
+    snap(&mut h, &dir, "shelf-actions");
+    h.state_mut().modals.choose = None;
     // Adding a game another device has set up.
     let r = crate::kit::Recipe {
         title: "Phantom Blade Zero".into(),
@@ -2940,6 +2960,24 @@ fn saves_travel() {
     go(saves::before(&what("aa")));
     assert_eq!(has("aa"), "q's");
     assert!(Path::new(&root).exists());
+    // An old copy of the game brought back, with saves of then in it: not
+    // taken for the latest.
+    save("aa", "ancient");
+    saves::forget(&what("aa").prefix);
+    let Ok(Before::Choose { mine, all }) = saves::before(&what("aa")) else { panic!() };
+    let latest = all.iter().find(|v| v.id != mine).unwrap();
+    saves::choose(&what("aa"), &latest.id).unwrap();
+    assert_eq!(has("aa"), "q's");
+    // One the hub knows is followed by the latest at once.
+    be("aa", &p);
+    go(saves::before(&what("aa")));
+    assert_eq!(has("aa"), "aa's");
+    save("aa", "newest");
+    saves::after(&what("aa")).unwrap();
+    save("aa", "aa's");
+    saves::forget(&what("aa").prefix);
+    assert!(go(saves::before(&what("aa"))));
+    assert_eq!(has("aa"), "newest");
     std::fs::remove_dir_all(tmp).unwrap();
 }
 
@@ -3067,4 +3105,130 @@ fn kit_for_real() {
     // Wine takes it as its own.
     crate::progs::make_prefix(&q).unwrap();
     println!("and taken in {:.1?}", t.elapsed());
+}
+
+/// Whole games to a hub and from it, on two made-up devices (temporary
+/// folders; the second one's prefix is made by the system's Wine).
+///   cargo test shelf_for_real -- --ignored --nocapture
+#[test]
+#[ignore]
+fn shelf_for_real() {
+    use crate::progs::{Prefix, Program, Store};
+    use crate::{hub, shelf};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let tmp = std::env::temp_dir().join(format!("lenta-shelf-real-{}", std::process::id()));
+    // Another file system than /tmp's.
+    let disk = dirs::home_dir().unwrap().join(format!(".cache/lenta-shelf-{}", std::process::id()));
+    std::fs::create_dir_all(&disk).unwrap();
+    unsafe { std::env::remove_var("LENTA_DRY_RUN") };
+    let root = hub::prepare(&disk).unwrap();
+    let who = hub::new_profile(&root, "P").unwrap();
+    let be = |n: &str| {
+        unsafe { std::env::set_var("LENTA_DATA", tmp.join(n).join("data")) };
+        hub::set_local(hub::Local {
+            folder: root.clone(),
+            device: n.into(),
+            profile: who.id.clone(),
+            first: who.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    };
+    let no = AtomicBool::new(false);
+    let quiet = |_: crate::steamlib::Progress| {};
+    be("aa");
+    let (game, pfx) = (tmp.join("aa/My Game"), tmp.join("aa/pfx"));
+    std::fs::create_dir_all(game.join("bin")).unwrap();
+    std::fs::create_dir_all(pfx.join("drive_c")).unwrap();
+    std::fs::create_dir_all(pfx.join("dosdevices")).unwrap();
+    let body = vec![5u8; 30 << 20];
+    std::fs::write(game.join("bin/g.exe"), &body).unwrap();
+    std::fs::write(game.join("data"), "data").unwrap();
+    std::fs::write(pfx.join("drive_c/in.exe"), "in").unwrap();
+    let prog = |id, title: &str, exe: std::path::PathBuf| Program { id, title: title.into(), exe, prefix: pfx.clone(), args: "-w".into(), ..Default::default() };
+    let p = prog(1, "My Game", game.join("bin/g.exe"));
+    Store { prefixes: vec![Prefix { name: "one".into(), path: pfx.clone(), runner: "wine".into() }], programs: vec![p.clone()] }.save().unwrap();
+
+    // Stopped: nothing stays there.
+    assert!(shelf::give(&p, Some(&game), true, &|x| if x.done > 0 { no.store(true, Ordering::Relaxed) }, &no).is_err());
+    no.store(false, Ordering::Relaxed);
+    assert!(shelf::list().unwrap().is_empty() && game.join("data").exists());
+    // Copied, copied again (nothing to do), moved.
+    shelf::give(&p, Some(&game), false, &quiet, &no).unwrap();
+    assert!(game.join("data").exists());
+    let c = shelf::list().unwrap().remove(0);
+    assert!(c.whole && c.exe == Path::new("bin/g.exe"));
+    let again = std::sync::Mutex::new(0);
+    shelf::give(&p, Some(&game), true, &|x| *again.lock().unwrap() = x.total, &no).unwrap();
+    assert_eq!(*again.lock().unwrap(), 0);
+    assert!(!game.exists() && Store::load().programs.len() == 1);
+
+    // On another device: a copy, set up by its recipe.
+    be("bb");
+    let base = tmp.join("bb/Games");
+    let left = shelf::take(&shelf::of("my game")[0], &base, &tmp.join("bb/Prefixes/My Game"), false, &quiet, &no).unwrap();
+    assert_eq!(left, None);
+    let s = Store::load();
+    assert_eq!(std::fs::read(&s.programs[0].exe).unwrap(), body);
+    assert!(s.programs[0].exe.starts_with(&base) && s.programs[0].args == "-w");
+    assert!(s.programs[0].prefix.join("drive_c/windows").is_dir());
+    assert_eq!(s.prefixes.len(), 1);
+
+    // Back on the first one, moved: its own entry and prefix, the hub empty.
+    be("aa");
+    let back = tmp.join("aa/Back");
+    shelf::take(&shelf::list().unwrap()[0], &back, &tmp.join("aa/unused"), true, &quiet, &no).unwrap();
+    let s = Store::load();
+    assert_eq!((s.programs.len(), s.programs[0].id), (1, 1));
+    assert_eq!(s.programs[0].exe, back.join("My Game/bin/g.exe"));
+    assert_eq!(s.programs[0].prefix, pfx);
+    assert!(shelf::list().unwrap().is_empty() && !tmp.join("aa/unused").exists());
+
+    // A game inside its prefix: another there keeps it from being moved.
+    let q = prog(2, "Inside", pfx.join("drive_c/in.exe"));
+    crate::progs::edit(|s| s.programs.push(q.clone())).unwrap();
+    assert!(shelf::give(&q, None, true, &quiet, &no).is_err() && pfx.exists());
+    crate::progs::edit(|s| s.programs.retain(|p| p.id == 2)).unwrap();
+    shelf::give(&q, None, true, &quiet, &no).unwrap();
+    assert!(!pfx.exists());
+    let c = shelf::of("Inside").remove(0);
+    shelf::take(&c, &back, &tmp.join("aa/unused"), true, &quiet, &no).unwrap();
+    let s = Store::load();
+    assert_eq!((s.programs.len(), s.programs[0].id, s.prefixes.len()), (1, 2, 1));
+    assert_eq!(std::fs::read(&s.programs[0].exe).unwrap(), b"in");
+    assert_eq!(s.programs[0].prefix, back.join("Prefixes/pfx"));
+    assert!(shelf::list().unwrap().is_empty());
+    std::fs::remove_dir_all(tmp).unwrap();
+    std::fs::remove_dir_all(disk).unwrap();
+}
+
+/// Without a hub "To the hub…" is there all the same and leads to
+/// choosing its folder.
+#[test]
+#[ignore]
+fn shelf_without_hub() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let tmp = std::env::temp_dir().join(format!("lenta-nohub-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::copy(crate::progs::data_dir().join("programs.json"), tmp.join("programs.json")).unwrap();
+    unsafe { std::env::set_var("LENTA_DATA", &tmp) };
+    let mut h = harness([1600.0, 900.0]);
+    h.state_mut().cfg.lang = crate::i18n::Lang::Ru;
+    crate::i18n::set(crate::i18n::Lang::Ru);
+    for _ in 0..300 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let g = h.state().games.iter().find(|g| g.source == crate::game::Source::Own && g.installed).unwrap().clone();
+    assert!(!crate::hub::active());
+    h.state_mut().open_menu(crate::ui::menu::MenuFor::Game(g.key.clone()), None);
+    snap(&mut h, &dir, "nohub-menu");
+    h.state_mut().menu = None;
+    h.state_mut().shelf_menu(&g.key);
+    snap(&mut h, &dir, "nohub-pick");
+    std::fs::remove_dir_all(tmp).unwrap();
 }

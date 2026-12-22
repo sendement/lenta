@@ -27,7 +27,7 @@ fn row(r: &Recipe) -> Row {
 }
 
 impl App {
-    fn new_prefix_path(&self, name: &str) -> PathBuf {
+    pub(super) fn new_prefix_path(&self, name: &str) -> PathBuf {
         let (root, base, s) = (self.prefix_root(), progs::folder_name(name), Store::load());
         (1..)
             .map(|n| root.join(if n == 1 { base.clone() } else { format!("{base} {n}") }))

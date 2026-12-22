@@ -132,7 +132,7 @@ fn one_name(s: &str) -> bool {
     !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '\0']) && !s.starts_with('-')
 }
 
-fn sum(p: &Path) -> Result<String, String> {
+pub(crate) fn sum(p: &Path) -> Result<String, String> {
     let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
     let mut h = Sha256::new();
     let mut b = vec![0u8; 1 << 20];
@@ -148,7 +148,7 @@ fn sum(p: &Path) -> Result<String, String> {
 
 // ------------------------------------------------------------- the recipes
 
-fn recipe_of(s: &Store, p: &Program) -> Recipe {
+pub(crate) fn recipe_of(s: &Store, p: &Program) -> Recipe {
     let l = hub::local();
     let runner = s.prefix(&p.prefix).map(|x| x.runner.clone()).unwrap_or_default();
     // What speaks of this machine's folders is of no use on another.
@@ -544,10 +544,17 @@ fn tidy(root: &Path, device: &str) {
             Kind::Prefix => false,
         };
         if old {
-            let _ = std::fs::remove_file(note_of(&k.file));
-            let _ = std::fs::remove_file(&k.file);
+            let _ = drop_pack(k);
         }
     }
+}
+
+/// The note first: without it the rest isn't seen.
+pub(crate) fn drop_pack(k: &Pack) -> Result<(), String> {
+    for f in [note_of(&k.file), k.file.clone()] {
+        std::fs::remove_file(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+    }
+    Ok(())
 }
 
 /// "x.tar.zst" → "x.json".

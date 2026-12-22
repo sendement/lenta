@@ -37,6 +37,7 @@ mod scale;
 mod saves;
 mod sfx;
 mod sgdb;
+mod shelf;
 mod shine;
 mod sources;
 mod steamlib;

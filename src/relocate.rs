@@ -200,7 +200,7 @@ fn swap_one(s: &str, from: &str, to: &str) -> String {
 }
 
 /// A process of Wine's in one of these (a game, or what it left running).
-fn in_use(parts: &[Part]) -> bool {
+pub(crate) fn in_use(dirs: &[&Path]) -> bool {
     let Ok(rd) = std::fs::read_dir("/proc") else {
         return false;
     };
@@ -211,14 +211,14 @@ fn in_use(parts: &[Part]) -> bool {
                 ["WINEPREFIX=", "STEAM_COMPAT_DATA_PATH="]
                     .iter()
                     .filter_map(|k| v.strip_prefix(k))
-                    .any(|p| parts.iter().any(|x| Path::new(p).starts_with(&x.from)))
+                    .any(|p| dirs.iter().any(|d| Path::new(p).starts_with(d)))
             })
         })
     })
 }
 
 /// The latest change of a file in it.
-fn newest(p: &Path) -> Option<std::time::SystemTime> {
+pub(crate) fn newest(p: &Path) -> Option<std::time::SystemTime> {
     let m = p.symlink_metadata().ok()?;
     if m.is_dir() {
         std::fs::read_dir(p).ok()?.flatten().filter_map(|e| newest(&e.path())).max()
@@ -331,7 +331,8 @@ pub fn run(
     cancel: &AtomicBool,
 ) -> Result<Option<String>, String> {
     let parts = &plan.parts;
-    if in_use(parts) {
+    let from: Vec<&Path> = parts.iter().map(|p| p.from.as_path()).collect();
+    if in_use(&from) {
         return Err(tr("mg_close_game").into());
     }
     let (renamed, copied): (Vec<&Part>, Vec<&Part>) = parts.iter().partition(|p| same_drive(p));
@@ -373,7 +374,7 @@ pub fn run(
                 return Err(format!("{}: {}", tr("rl_differs"), p.to.display()));
             }
         }
-        if in_use(parts) {
+        if in_use(&from) {
             return Err(tr("rl_changed").into());
         }
         for p in &renamed {

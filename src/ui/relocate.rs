@@ -16,10 +16,15 @@ const HOME: &str = "Games/Lenta";
 
 impl App {
     pub(crate) fn relocate(&mut self, g: Game) {
+        self.pick_whole(g, |app, g, folder| app.relocate_where(g, folder));
+    }
+
+    /// The game's whole folder (none: it is in its prefix); the user says
+    /// when it isn't plain.
+    pub(crate) fn pick_whole(&mut self, g: Game, then: impl FnOnce(&mut App, Game, Option<PathBuf>) + 'static) {
         if self.busy() {
             return;
         }
-        // The game's folder; the user says when it isn't plain.
         let in_prefix = g
             .install_dir
             .as_ref()
@@ -33,7 +38,7 @@ impl App {
             return;
         }
         if list.len() < 2 {
-            self.relocate_where(g, list.into_iter().next());
+            then(self, g, list.into_iter().next());
             return;
         }
         let rows = list
@@ -46,7 +51,36 @@ impl App {
             })
             .collect();
         self.choose(tr("rl_which"), "", rows, move |app, i| {
-            app.relocate_where(g, list.get(i).cloned());
+            let d = list.get(i).cloned();
+            then(app, g, d);
+        });
+    }
+
+    /// Where to put a game: a drive, or any folder.
+    pub(crate) fn pick_base(
+        &mut self,
+        title: String,
+        skip: impl Fn(&Path) -> bool,
+        then: impl FnOnce(&mut App, PathBuf) + 'static,
+    ) {
+        let mut bases: Vec<PathBuf> = Vec::new();
+        let mut rows: Vec<Row> = Vec::new();
+        for d in steamlib::drives(&[]) {
+            let Some(top) = d.folder.parent() else { continue };
+            let base = top.join(HOME);
+            if skip(&base) {
+                continue;
+            }
+            rows.push(Row::new(
+                base.display().to_string(),
+                format!("{} {} {} {}  ·  {}", tr("mg_free"), human(d.free), tr("mg_of"), human(d.total), d.fs),
+            ));
+            bases.push(base);
+        }
+        rows.push(Row::new(tr("rl_other"), tr("rl_other_sub")));
+        self.choose(title, "", rows, move |app, i| match bases.get(i).cloned() {
+            Some(b) => then(app, b),
+            None => app.pick_folder(tr("mg_where_move"), then),
         });
     }
 
@@ -65,27 +99,11 @@ impl App {
             self.toast(tr("mg_close_game"));
             return;
         }
-        let mut bases: Vec<PathBuf> = Vec::new();
-        let mut rows: Vec<Row> = Vec::new();
-        for d in steamlib::drives(&[]) {
-            let Some(top) = d.folder.parent() else { continue };
-            let base = top.join(HOME);
-            // All of it there already.
-            if relocate::parts(&sources, &base).iter().all(|p| p.from == p.to) {
-                continue;
-            }
-            rows.push(Row::new(
-                base.display().to_string(),
-                format!("{} {} {} {}  ·  {}", tr("mg_free"), human(d.free), tr("mg_of"), human(d.total), d.fs),
-            ));
-            bases.push(base);
-        }
-        rows.push(Row::new(tr("rl_other"), tr("rl_other_sub")));
         let title = format!("{} «{}»", tr("mg_where_move"), g.title);
-        self.choose(title, "", rows, move |app, i| match bases.get(i) {
-            Some(b) => app.relocate_ask(g, sources, touched, b),
-            None => app.pick_folder(tr("mg_where_move"), move |app, d| app.relocate_ask(g, sources, touched, &d)),
-        });
+        let from = sources.clone();
+        // All of it there already: not offered.
+        let there = move |b: &Path| relocate::parts(&from, b).iter().all(|p| p.from == p.to);
+        self.pick_base(title, there, move |app, b| app.relocate_ask(g, sources, touched, &b));
     }
 
     fn relocate_ask(&mut self, g: Game, sources: Vec<(PathBuf, bool)>, touched: Vec<Game>, base: &Path) {

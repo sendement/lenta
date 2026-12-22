@@ -89,6 +89,7 @@ enum Item<'a> {
     /// Own programs: add one, the prefixes.
     AddProgram,
     Prefixes,
+    FromHub,
 }
 
 /// A tile as the grid draws it (owned).
@@ -99,6 +100,7 @@ enum Tile {
     My(u64),
     AddProgram,
     Prefixes,
+    FromHub,
 }
 
 /// A collection card's look: name, count, up to three covers, dynamic.
@@ -480,7 +482,7 @@ impl App {
         }
         let games = self.shelf_games(src, shelf).into_iter().map(Item::Game);
         if src == Source::Own && shelf == Shelf::All {
-            return [Item::AddProgram, Item::Prefixes]
+            return [Item::AddProgram, Item::Prefixes, Item::FromHub]
                 .into_iter()
                 .chain(games)
                 .collect();
@@ -518,6 +520,10 @@ impl App {
             }
             Some(Item::Prefixes) => {
                 self.open_prefixes();
+                return;
+            }
+            Some(Item::FromHub) => {
+                self.shelf_all();
                 return;
             }
             None => None,
@@ -807,6 +813,7 @@ impl App {
                 Item::My(id) => Tile::My(id),
                 Item::AddProgram => Tile::AddProgram,
                 Item::Prefixes => Tile::Prefixes,
+                Item::FromHub => Tile::FromHub,
             })
             .collect();
 
@@ -901,6 +908,17 @@ impl App {
                     (c1, c2),
                     pulse,
                     "pg_prefixes",
+                    true,
+                    true,
+                ),
+                Tile::FromHub => self.draw_new_tile(
+                    &p,
+                    r,
+                    selected,
+                    resp.hovered(),
+                    (c1, c2),
+                    pulse,
+                    "gh_tile",
                     true,
                     true,
                 ),
