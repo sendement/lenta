@@ -104,13 +104,13 @@ fn others_file() -> PathBuf {
     crate::progs::data_dir().join("hub-others.json")
 }
 
-fn read<T: DeserializeOwned>(p: &Path) -> Option<T> {
+pub fn read<T: DeserializeOwned>(p: &Path) -> Option<T> {
     serde_json::from_slice(&std::fs::read(p).ok()?).ok()
 }
 
 /// Whole or not at all, and only when it says something new (a synced
 /// folder isn't stirred for nothing).
-fn write<T: Serialize>(p: &Path, v: &T) -> Result<(), String> {
+pub fn write<T: Serialize>(p: &Path, v: &T) -> Result<(), String> {
     let b = serde_json::to_vec(v).map_err(|e| e.to_string())?;
     if std::fs::read(p).is_ok_and(|was| was == b) {
         return Ok(());
@@ -132,7 +132,7 @@ fn new_id() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn device_name() -> String {
+pub fn device_name() -> String {
     std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
@@ -160,7 +160,7 @@ pub fn local() -> Local {
     l
 }
 
-fn set_local(l: Local) -> Result<(), String> {
+pub fn set_local(l: Local) -> Result<(), String> {
     if !dry() {
         write(&local_file(), &l)?;
     }
@@ -416,18 +416,47 @@ fn own(l: &mut Local, earned: &BTreeMap<String, Earned>) {
     }
 }
 
-fn meet(l: &Local, here: &[Session], earned: &BTreeMap<String, Earned>, was: &Others) -> Result<Others, String> {
-    // The folder may be a drive's that is away: nothing is made in its
-    // place then.
+/// The hub's folder, there and with the profile in it. It may be a
+/// drive's that is away: nothing is made in its place then.
+pub fn reach(l: &Local) -> Result<PathBuf, String> {
     match read::<Mark>(&l.folder.join(MARK)) {
         None => return Err(crate::i18n::tr("hub_away").into()),
         Some(m) if m.version > VERSION => return Err(crate::i18n::tr("hub_newer").into()),
         Some(_) => {}
     }
-    let profile = l.folder.join("profiles").join(&l.profile);
-    if !profile.join("profile.json").is_file() {
+    if !l.folder.join("profiles").join(&l.profile).join("profile.json").is_file() {
         return Err(crate::i18n::tr("hub_no_profile").into());
     }
+    Ok(l.folder.clone())
+}
+
+/// There is a hub and someone plays.
+pub fn active() -> bool {
+    let l = local();
+    !l.profile.is_empty() && !l.folder.as_os_str().is_empty()
+}
+
+/// A profile's name (its id when the hub is away).
+pub fn name_of(id: &str) -> String {
+    let l = local();
+    if id == l.profile {
+        return l.profile_name;
+    }
+    profiles(&l.folder).into_iter().find(|p| p.id == id).map_or_else(|| id.to_string(), |p| p.name)
+}
+
+/// The game's list on this device is all of the profile's now playing.
+pub fn fresh(game: &str) -> Result<(), String> {
+    let _one = BUSY.lock().unwrap();
+    let mut l = local();
+    if l.owners.remove(game).is_some() {
+        set_local(l)?;
+    }
+    Ok(())
+}
+
+fn meet(l: &Local, here: &[Session], earned: &BTreeMap<String, Earned>, was: &Others) -> Result<Others, String> {
+    let profile = reach(l)?.join("profiles").join(&l.profile);
     let mine = profile.join(&l.device);
     // What this device gave before stays there, should it have been lost
     // here (the journal broken, the emulator's save gone with its prefix).

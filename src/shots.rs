@@ -2630,6 +2630,33 @@ fn hub_meets() {
     h.state_mut().modals.choose = None;
     h.state_mut().hub_profiles(root.clone());
     snap(&mut h, &dir, "hub-profiles");
+    // The saves' windows, on made-up versions.
+    let w = crate::saves::What::of(h.state().game_by_key(&g.key).unwrap()).unwrap();
+    let v = |id: &str, name: &str, ago: u64| crate::saves::Version {
+        id: id.into(),
+        device: name.into(),
+        device_name: name.into(),
+        time: now - ago,
+        files: vec![crate::saves::File { size: 540_000, time: now - ago, ..Default::default() }; 3],
+        ..Default::default()
+    };
+    let all = vec![v("2", &crate::hub::local().device, 900), v("1", "rog-ally", 7200)];
+    let place = "game/b1/Saved/SaveGames/7".to_string();
+    h.state_mut().modals.choose = None;
+    h.state_mut().saves_open(w.clone(), Ok(all.clone()), vec![place], Default::default());
+    snap(&mut h, &dir, "saves-menu");
+    h.state_mut().modals.choose = None;
+    h.state_mut().saves_apart(w.clone(), "2".into(), all.into_iter().rev().collect(), None);
+    snap(&mut h, &dir, "saves-apart");
+    h.state_mut().modals.choose = None;
+    let c = |r: &str| crate::saves::Candidate { rule: r.into(), files: 4, bytes: 627_699 };
+    let found = vec![c("home/AppData/Local/Townfall/Saved/SaveGames"), c("game/Profiles")];
+    h.state_mut().saves_where(w, found);
+    snap(&mut h, &dir, "saves-where");
+    h.state_mut().modals.choose = None;
+    h.state_mut().open_menu(crate::ui::menu::MenuFor::Game(g.key.clone()), None);
+    snap(&mut h, &dir, "saves-in-menu");
+    h.state_mut().menu = None;
     h.state_mut().modals.choose = None;
     // The folder browser gives the folder it is in.
     let got = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -2768,4 +2795,145 @@ fn relocate_windows() {
         h.state_mut().modals.choose = None;
         assert!(h.state().manage.job.is_none());
     }
+}
+
+/// Two devices and two profiles, in temporary folders: saves given, taken,
+/// asked about, each profile's its own.
+///   cargo test saves_travel -- --ignored --nocapture
+#[test]
+#[ignore]
+fn saves_travel() {
+    use crate::hub::{self, Local};
+    use crate::saves::{self, Before, What};
+    use std::path::Path;
+    let tmp = std::env::temp_dir().join(format!("lenta-travel-{}", std::process::id()));
+    std::fs::create_dir_all(tmp.join("disk")).unwrap();
+    unsafe { std::env::remove_var("LENTA_DRY_RUN") };
+    let root = hub::prepare(&tmp.join("disk")).unwrap();
+    let (p, q) = (hub::new_profile(&root, "P").unwrap(), hub::new_profile(&root, "Q").unwrap());
+    let dev = |n: &str| tmp.join(n);
+    let what = |n: &str| What {
+        id: "app7".into(),
+        title: "G".into(),
+        appid: Some(7),
+        prefix: dev(n).join("pfx"),
+        bases: vec![dev(n).join("G")],
+    };
+    let be = |n: &str, who: &hub::Profile| {
+        unsafe { std::env::set_var("LENTA_DATA", dev(n).join("data")) };
+        hub::set_local(Local {
+            folder: root.clone(),
+            device: n.into(),
+            profile: who.id.clone(),
+            profile_name: who.name.clone(),
+            first: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    };
+    for n in ["aa", "bb"] {
+        std::fs::create_dir_all(dev(n).join("data/base")).unwrap();
+        std::fs::create_dir_all(dev(n).join("G")).unwrap();
+        std::fs::create_dir_all(dev(n).join("pfx/drive_c/users/steamuser")).unwrap();
+        std::fs::write(dev(n).join("data/base/saves.json"), br#"{"ids":{"7":["game/Saves"]},"names":{}}"#).unwrap();
+    }
+    let save = |n: &str, s: &str| {
+        std::fs::create_dir_all(dev(n).join("G/Saves")).unwrap();
+        std::fs::write(dev(n).join("G/Saves/1.sav"), s).unwrap();
+    };
+    let has = |n: &str| std::fs::read_to_string(dev(n).join("G/Saves/1.sav")).unwrap_or_default();
+    let go = |r: Result<Before, String>| match r {
+        Ok(Before::Go(d)) => d.is_some(),
+        r => panic!("{r:?}"),
+    };
+    // Played here, gone on with there, and back.
+    be("aa", &p);
+    assert!(!go(saves::before(&what("aa"))));
+    save("aa", "one");
+    assert_eq!(saves::after(&what("aa")), Ok(false));
+    be("bb", &p);
+    assert!(go(saves::before(&what("bb"))));
+    assert_eq!(has("bb"), "one");
+    save("bb", "two");
+    saves::after(&what("bb")).unwrap();
+    be("aa", &p);
+    assert!(go(saves::before(&what("aa"))));
+    assert_eq!(has("aa"), "two");
+    // Nothing new: nothing done, nothing given again.
+    assert!(!go(saves::before(&what("aa"))));
+    assert_eq!(saves::history(&what("aa")).unwrap().len(), 2);
+
+    // The hub away: played on both, asked once it is back.
+    let away = tmp.join("away");
+    std::fs::rename(&root, &away).unwrap();
+    assert!(matches!(saves::before(&what("aa")), Ok(Before::Away(None))));
+    save("aa", "aa's");
+    assert!(saves::after(&what("aa")).is_err());
+    std::fs::rename(&away, &root).unwrap();
+    be("bb", &p);
+    save("bb", "bb's");
+    saves::after(&what("bb")).unwrap();
+    be("aa", &p);
+    // Given by itself when the hub is seen again.
+    saves::sweep(&[what("aa")]);
+    let Ok(Before::Choose { mine, all }) = saves::before(&what("aa")) else { panic!() };
+    assert_eq!((all.len(), has("aa").as_str()), (2, "aa's"));
+    let theirs = all.iter().find(|v| v.id != mine).unwrap();
+    saves::choose(&what("aa"), &theirs.id).unwrap();
+    assert_eq!(has("aa"), "bb's");
+    assert!(!go(saves::before(&what("aa"))));
+    // Settled for the other device too.
+    be("bb", &p);
+    go(saves::before(&what("bb")));
+    assert_eq!(has("bb"), "bb's");
+    // The one not chosen is still there to go back to.
+    let old = saves::history(&what("bb")).unwrap().into_iter().find(|v| v.id == mine).unwrap();
+    saves::choose(&what("bb"), &old.id).unwrap();
+    assert_eq!(has("bb"), "aa's");
+    be("aa", &p);
+    assert!(go(saves::before(&what("aa"))));
+    assert_eq!(has("aa"), "aa's");
+
+    // Another plays here: from nothing, and the first finds theirs again.
+    let ach = dev("aa").join("pfx/drive_c/users/steamuser/AppData/Roaming/GSE Saves/7/achievements.json");
+    std::fs::create_dir_all(ach.parent().unwrap()).unwrap();
+    std::fs::write(&ach, "{}").unwrap();
+    be("aa", &q);
+    go(saves::before(&what("aa")));
+    assert!(has("aa").is_empty() && !ach.exists());
+    save("aa", "q's");
+    saves::after(&what("aa")).unwrap();
+    be("aa", &p);
+    go(saves::before(&what("aa")));
+    assert_eq!(has("aa"), "aa's");
+    assert!(ach.exists());
+    // With the hub away it is said whose they are.
+    be("aa", &q);
+    std::fs::rename(&root, &away).unwrap();
+    assert!(matches!(saves::before(&what("aa")), Ok(Before::Away(Some(_)))));
+    std::fs::rename(&away, &root).unwrap();
+    go(saves::before(&what("aa")));
+    assert_eq!(has("aa"), "q's");
+    assert!(Path::new(&root).exists());
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
+/// Ludusavi's real list, and where this machine's games' saves are by it
+/// (nothing of theirs is touched).
+#[test]
+#[ignore]
+fn saves_found() {
+    let tmp = std::env::temp_dir().join(format!("lenta-found-{}", std::process::id()));
+    let mut games = crate::sources::scan(&crate::config::Config::default());
+    crate::sources::web::enrich(&mut games);
+    unsafe { std::env::set_var("LENTA_DATA", &tmp) };
+    let t = std::time::Instant::now();
+    for g in &games {
+        if let Some(w) = crate::saves::What::of(g) {
+            println!("{} ({:?}) {}: {:?}", g.title, g.source, w.id, crate::saves::places(&w));
+            println!("   changed lately: {:?}", crate::saves::changed(&w, crate::progs::now() - 60 * 86400));
+        }
+    }
+    println!("{:.1?}, list {} bytes", t.elapsed(), std::fs::metadata(tmp.join("base/saves.json")).unwrap().len());
+    std::fs::remove_dir_all(tmp).unwrap();
 }

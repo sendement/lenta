@@ -468,6 +468,7 @@ impl App {
                 self.store.recount(&g);
             }
             self.own_playtime();
+            self.saves_after(&s.key, s.start);
             if self.cfg.ach_recap && !s.got.is_empty() {
                 self.recaps.waiting.push_back(s);
             }

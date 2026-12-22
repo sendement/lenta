@@ -335,6 +335,16 @@ impl App {
         title: impl Into<String>,
         done: impl FnOnce(&mut App, PathBuf) + 'static,
     ) {
+        self.pick_folder_in(title, None, done);
+    }
+
+    /// The same, begun in a folder.
+    pub fn pick_folder_in(
+        &mut self,
+        title: impl Into<String>,
+        start: Option<PathBuf>,
+        done: impl FnOnce(&mut App, PathBuf) + 'static,
+    ) {
         self.modals.files = Some(Files {
             title: title.into(),
             dir: None,
@@ -347,6 +357,9 @@ impl App {
             came_from: Vec::new(),
             done: Some(Box::new(done)),
         });
+        if let Some(d) = start.filter(|d| d.is_dir()) {
+            self.files_open(Some(d), false);
+        }
     }
 
     /// The system's window answered.

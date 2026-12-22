@@ -33,6 +33,7 @@ mod relocate;
 mod running;
 mod sandbox;
 mod scale;
+mod saves;
 mod sfx;
 mod sgdb;
 mod shine;

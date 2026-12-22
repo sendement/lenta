@@ -52,6 +52,8 @@ enum Item {
     GseAch,
     /// The shader cache's size.
     Shaders,
+    /// Its saves in the hub.
+    Saves,
 }
 
 impl App {
@@ -110,6 +112,9 @@ impl App {
                             format!(": {n} {}", tr("sh_gb"))
                         };
                         v.push((Item::Shaders, format!("{}{now}", tr("sh_menu")), None));
+                    }
+                    if self.can_saves(key) {
+                        v.push((Item::Saves, tr("sv_menu").to_string(), None));
                     }
                     if self.can_dll_mods(key) {
                         v.push((Item::DllMods, tr("dm_menu").to_string(), None));
@@ -187,6 +192,10 @@ impl App {
             (Item::Move, MenuFor::Game(k)) => {
                 self.menu = None;
                 self.manage_move(&k);
+            }
+            (Item::Saves, MenuFor::Game(k)) => {
+                self.menu = None;
+                self.saves_menu(&k);
             }
             (Item::Shaders, MenuFor::Game(k)) => {
                 self.menu = None;

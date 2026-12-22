@@ -105,6 +105,23 @@ how far the grade moved; it can be turned off.
 and bronze counted, the games by how far they are, and the rarest
 achievements you have across every game.
 
+**Hub** (Settings) is a folder where your devices meet: on an external drive,
+in Syncthing or a cloud folder. Each person has a profile in it. Play time,
+the diary and achievements of games that aren't Steam's are summed over the
+devices; each device writes only its own files there, so nothing conflicts,
+and with the folder away what was read last is shown.
+
+**Saves** of the same games go through the hub too: given to it after a
+session, and a newer one from another device put in place before a start.
+Played on two devices apart, Lenta asks which to go on with; the others stay
+as copies, and the game's menu goes back to any of them (each device keeps its
+last five). Every profile has saves of its own. Where a game keeps them comes
+from the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest)
+(MIT, from PCGamingWiki's data, fetched when first needed) and the Steam
+emulators' folders; for others Lenta asks once, showing what changed while the
+game ran. What is replaced is first in the hub, and also in
+`~/.local/share/lenta/saves-before`.
+
 **Events** keeps what happened. The **diary** lists every session Lenta saw:
 when, how long, what was earned in it and the grade it reached. **Figures**
 sum a day, a week, a month or all time: hours, sessions, achievements,

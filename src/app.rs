@@ -226,6 +226,7 @@ pub struct App {
     swipe: (f32, bool, f64),
     /// Play pressed: the game and when (until it shows up running).
     pub launching: Option<(String, Instant)>,
+    pub saves: crate::ui::saves::Saves,
     /// The Proton page.
     pub proton: crate::ui::proton::ProtonPage,
     /// A question before an action that can't be undone.
@@ -396,6 +397,7 @@ impl App {
             was_running: Default::default(),
             swipe: (0.0, false, 0.0),
             launching: None,
+            saves: Default::default(),
             apps: Vec::new(),
             scanning: false,
             scan_tx,
@@ -664,6 +666,14 @@ impl App {
             self.ask_stop(key);
             return;
         }
+        // The hub's saves first; it goes on from there.
+        if self.saves_first(key) {
+            return;
+        }
+        self.play_now(key);
+    }
+
+    pub(crate) fn play_now(&mut self, key: &str) {
         let Some(g) = self.game_by_key(key) else {
             return;
         };
@@ -820,8 +830,18 @@ impl App {
         let games: Vec<Game> = self.games.iter().chain(&self.steam.more).filter(|g| g.emu.is_some()).cloned().collect();
         let here = self.journal.lock().map(|j| j.clone()).unwrap_or_default();
         let ctx = self.ctx.clone();
+        // Those not running now: what they played without the hub.
+        let whats: Vec<_> = self
+            .games
+            .iter()
+            .filter(|g| !self.is_running(&g.key) && !self.is_starting(&g.key))
+            .filter_map(crate::saves::What::of)
+            .collect();
         std::thread::spawn(move || {
             crate::hub::exchange(&here, crate::hub::earned_here(&games));
+            if crate::hub::active() && std::env::var_os("LENTA_DRY_RUN").is_none() {
+                crate::saves::sweep(&whats);
+            }
             ctx.request_repaint();
         });
     }
@@ -1873,6 +1893,7 @@ impl eframe::App for App {
             });
         self.mods_tick();
         self.running_tick();
+        self.saves_tick();
         if self.page != Page::Trophies {
             self.hall.fresh = false;
         }

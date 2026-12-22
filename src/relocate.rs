@@ -394,6 +394,7 @@ pub fn run(
         }
         return Err(e);
     }
+    crate::saves::follow(|p| moved(p, parts));
     let mut left = None;
     for p in parts {
         mend_links(&p.to, parts);
