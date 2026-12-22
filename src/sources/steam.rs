@@ -210,7 +210,7 @@ fn find_in(dir: &Path, name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn cdn(appid: u32, file: &str) -> Art {
+pub fn cdn(appid: u32, file: &str) -> Art {
     Art::Url(format!(
         "https://shared.steamstatic.com/store_item_assets/steam/apps/{appid}/{file}"
     ))

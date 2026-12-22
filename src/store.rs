@@ -1,5 +1,5 @@
 //! A Steam game's store page (description, developer, genres, screenshots)
-//! from the store's appdetails API, kept for a week; and its achievements
+//! from the store's appdetails API, kept in the base (base.rs); and its achievements
 //! read from Steam's local cache. Both loaded off the UI thread.
 
 use std::collections::HashMap;
@@ -282,29 +282,25 @@ impl Store {
     }
 }
 
+/// From the base at once; the network is waited for only the first time.
 fn fetch(appid: u32, lang: &str) -> Option<Details> {
-    let file = crate::net::cache_dir().join(format!("store/{appid}-{lang}.json"));
-    let fresh = std::fs::metadata(&file)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|a| a < FRESH);
-    let cached = std::fs::read(&file).ok();
-    let body = if fresh {
-        cached
-    } else {
-        let url = format!("https://store.steampowered.com/api/appdetails?appids={appid}&l={lang}");
-        match crate::net::get(&url) {
-            Ok(b) if parse(appid, &b).is_some() => {
-                let _ = std::fs::create_dir_all(file.parent()?);
-                let _ = std::fs::write(&file, &b);
-                Some(b)
-            }
-            // Offline or refused: what was kept, however old.
-            _ => cached,
-        }
-    }?;
-    parse(appid, &body)
+    parse(appid, &text(appid, lang)?)
+}
+
+fn text(appid: u32, lang: &str) -> Option<Vec<u8>> {
+    crate::base::text(
+        crate::base::info_file(appid, lang),
+        &crate::net::cache_dir().join(format!("store/{appid}-{lang}.json")),
+        &crate::base::info_url(appid, lang),
+        appid,
+        FRESH,
+        |id, b| parse(id, b).is_some(),
+    )
+}
+
+/// Have the store's page of a game in the base. False: it can't be had.
+pub fn keep_info(appid: u32, lang: &str) -> bool {
+    text(appid, lang).is_some()
 }
 
 fn parse(appid: u32, body: &[u8]) -> Option<Details> {

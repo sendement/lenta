@@ -404,7 +404,22 @@ pub struct Owned {
 }
 
 fn owned_cache() -> PathBuf {
-    crate::net::cache_dir().join("owned.json")
+    let f = crate::base::dir().join("owned.json");
+    // Where the versions before kept it.
+    let old = crate::net::cache_dir().join("owned.json");
+    if !f.is_file() && old.is_file() && std::env::var_os("LENTA_DRY_RUN").is_some() {
+        return old;
+    }
+    if !f.is_file() && old.is_file() {
+        let _ = std::fs::create_dir_all(crate::base::dir());
+        let _ = std::fs::copy(old, &f);
+    }
+    f
+}
+
+/// The list as last had, however old.
+pub fn owned_kept() -> Option<Vec<Owned>> {
+    parse_owned(&std::fs::read(owned_cache()).ok()?)
 }
 
 /// Every game the account owns (with play time across all devices). Asked

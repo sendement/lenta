@@ -2475,3 +2475,85 @@ fn finger() {
     h.state_mut().handle(Action::View);
     snap(&mut h, &dir, "side-snow");
 }
+
+/// The base filled from the network, then Lenta started with an empty
+/// cache and no network: cards, a game's page and Settings as they were.
+///   LENTA_SHOT_DIR=/tmp/shots cargo test offline_base -- --ignored --nocapture
+#[test]
+#[ignore]
+fn offline_base() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let tmp = std::env::temp_dir().join(format!("lenta-offline-{}", std::process::id()));
+    let data = tmp.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    for f in ["programs.json", "art.json"] {
+        let _ = std::fs::copy(crate::progs::data_dir().join(f), data.join(f));
+    }
+    unsafe {
+        std::env::set_var("LENTA_DATA", &data);
+        std::env::set_var("LENTA_CACHE", tmp.join("cache"));
+    }
+    crate::i18n::set(crate::i18n::Lang::Ru);
+    let cfg = crate::config::Config::default();
+    let mut games = crate::sources::scan(&cfg);
+    crate::sources::web::enrich(&mut games);
+    crate::sources::web::apply_picks(&mut games);
+    crate::sources::sort(&mut games, crate::config::Sort::Recent);
+    games.truncate(5);
+    let t = std::time::Instant::now();
+    std::thread::scope(|s| {
+        for g in &games {
+            s.spawn(|| {
+                let went = crate::base::fill_one(&crate::base::todo_of(g), "russian");
+                println!("{}: {} things, {} failed", g.title, went.len(), went.iter().filter(|w| !**w).count());
+            });
+        }
+    });
+    crate::base::remember(games.iter());
+    println!("filled in {:.1?}", t.elapsed());
+    // No network and nothing in the cache from here on.
+    unsafe {
+        std::env::set_var("LENTA_OFFLINE", "1");
+        std::env::set_var("LENTA_CACHE", tmp.join("empty"));
+    }
+    let mut h = harness([1600.0, 900.0]);
+    h.state_mut().cfg.lang = crate::i18n::Lang::Ru;
+    crate::i18n::set(crate::i18n::Lang::Ru);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    for g in &games {
+        let g = h.state().game_by_key(&g.key).unwrap().clone();
+        let have = |a: &Option<crate::game::Art>| a.as_ref().is_some_and(|a| crate::base::picture(a).is_some());
+        let a = &g.art;
+        println!(
+            "{}: cover {} wide {} back {} logo {}",
+            g.title,
+            have(&a.portrait) || have(&a.portrait_alt),
+            have(&a.landscape) || have(&a.landscape_alt),
+            have(&a.hero),
+            have(&a.logo)
+        );
+        // Nothing of what there was is lost.
+        let was = &games.iter().find(|x| x.key == g.key).unwrap();
+        assert_eq!(g.info_appid(), was.info_appid());
+        for (x, y) in [
+            (&a.portrait, &was.art.portrait),
+            (&a.landscape, &was.art.landscape),
+            (&a.hero, &was.art.hero),
+        ] {
+            assert_eq!(x, y);
+            assert!(have(x) || x.is_none(), "{}: {x:?}", g.title);
+        }
+    }
+    snap(&mut h, &dir, "offline-home");
+    h.state_mut().handle(Action::Accept);
+    snap(&mut h, &dir, "offline-game");
+    h.state_mut().handle(Action::RightTrigger);
+    snap(&mut h, &dir, "offline-achievements");
+    std::fs::remove_dir_all(tmp).unwrap();
+}

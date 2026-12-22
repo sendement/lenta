@@ -339,25 +339,15 @@ pub fn achievement_list(appid: u32, lang: &str) -> Option<Vec<Achievement>> {
     let url = format!(
         "https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/?appid={appid}&language={lang}"
     );
-    let file = cache_file("achievements", &format!("{appid}-{lang}.json"));
-    let fresh = std::fs::metadata(&file)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|a| a < Duration::from_secs(7 * 86400));
-    let body = if fresh {
-        std::fs::read(&file).ok()
-    } else {
-        // Shares move: a week-old copy is refreshed (kept if offline).
-        match crate::net::get(&url) {
-            Ok(b) if parse_achievements(appid, &b).is_some() => {
-                let _ = std::fs::create_dir_all(file.parent()?);
-                let _ = std::fs::write(&file, &b);
-                Some(b)
-            }
-            _ => std::fs::read(&file).ok(),
-        }
-    }?;
+    // Shares move: a week-old copy is shown and renewed.
+    let body = crate::base::text(
+        crate::base::ach_file(appid, lang),
+        &cache_file("achievements", &format!("{appid}-{lang}.json")),
+        &url,
+        appid,
+        Duration::from_secs(7 * 86400),
+        |id, b| parse_achievements(id, b).is_some(),
+    )?;
     parse_achievements(appid, &body)
 }
 

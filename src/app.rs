@@ -462,6 +462,7 @@ impl App {
             // What's on disk shows at once; store matches, the account's
             // other games and art follow.
             let shelves = sources::shelves(&cfg);
+            steam.kept(&cfg, &mut games);
             let _ = tx.send(Scan {
                 games: games.clone(),
                 apps: apps.clone(),
@@ -499,8 +500,18 @@ impl App {
             // has it all, a reset pick included).
             if !s.last {
                 keep_art(&self.games, &mut s.games);
+                keep_art(&self.steam.more, &mut s.steam.more);
             } else {
-                save_found(&s.games);
+                // No network, or the store silent: what the base has stays.
+                let kept = crate::base::games();
+                for g in s.games.iter_mut().chain(&mut s.steam.more) {
+                    if let Some(e) = kept.get(&g.key) {
+                        crate::base::fill_game(g, e, true);
+                    }
+                }
+                let all = || s.games.iter().chain(&s.steam.more);
+                crate::base::remember(all());
+                crate::base::fill(all(), self.running.clone(), self.ctx.clone());
             }
             // Launchers' games not installed join Steam's owned ones.
             let (games, absent): (Vec<Game>, Vec<Game>) =
@@ -1828,52 +1839,6 @@ impl eframe::App for App {
     }
 }
 
-/// What a game from elsewhere was last found with: art and store match.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-struct Found {
-    art: crate::game::Arts,
-    store_appid: Option<u32>,
-}
-
-fn found_file() -> std::path::PathBuf {
-    crate::net::cache_dir().join("found-art.json")
-}
-
-/// Remember the art found for games not from Steam (Steam's own is on
-/// disk), so the next start shows it at once.
-fn save_found(games: &[Game]) {
-    if std::env::var_os("LENTA_DRY_RUN").is_some() {
-        return;
-    }
-    let map: std::collections::HashMap<&str, Found> = games
-        .iter()
-        .filter(|g| g.source != Source::Steam)
-        .map(|g| {
-            (
-                g.key.as_str(),
-                Found {
-                    art: g.art.clone(),
-                    store_appid: g.store_appid,
-                },
-            )
-        })
-        .collect();
-    if let Ok(b) = serde_json::to_vec(&map) {
-        let f = found_file();
-        let tmp = f.with_extension("json.tmp");
-        if std::fs::write(&tmp, b).is_ok() {
-            let _ = std::fs::rename(tmp, f);
-        }
-    }
-}
-
-fn load_found() -> std::collections::HashMap<String, Found> {
-    std::fs::read(found_file())
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
-
 /// Fill what a game lacks from what it had (art, store match).
 fn fill_from(g: &mut Game, art: &crate::game::Arts, store_appid: Option<u32>) {
     let a = &mut g.art;
@@ -1899,10 +1864,10 @@ fn fill_from(g: &mut Game, art: &crate::game::Arts, store_appid: Option<u32>) {
 /// at start, from what was found last time.
 fn keep_art(old: &[Game], new: &mut [Game]) {
     if old.is_empty() {
-        let found = load_found();
+        let kept = crate::base::games();
         for g in new.iter_mut() {
-            if let Some(f) = found.get(&g.key) {
-                fill_from(g, &f.art, f.store_appid);
+            if let Some(e) = kept.get(&g.key) {
+                crate::base::fill_game(g, e, false);
             }
         }
         return;

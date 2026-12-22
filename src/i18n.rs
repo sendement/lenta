@@ -1140,6 +1140,8 @@ pub fn tr(key: &str) -> &'static str {
             "Старые Visual C++: 2005–2013",
         ),
         "rescan" => ("Look for games again", "Найти игры заново"),
+        "base" => ("Offline game information", "Информация об играх без интернета"),
+        "base_games" => ("games", "игр"),
         "on" => ("On", "Вкл"),
         "off" => ("Off", "Выкл"),
         "hue" => ("Hue", "Оттенок"),

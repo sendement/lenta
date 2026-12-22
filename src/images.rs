@@ -176,10 +176,7 @@ impl Images {
 }
 
 fn load(key: &Key) -> Option<(ColorImage, Color32, Color32)> {
-    let path = match &key.0 {
-        Art::File(p) => p.clone(),
-        Art::Url(u) => crate::net::cached(u, "art").ok()?,
-    };
+    let path = crate::base::picture(&key.0)?;
     let bytes = std::fs::read(&path).ok()?;
     let img = image::load_from_memory(&bytes).ok()?;
     let img = match key.1 {

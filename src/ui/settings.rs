@@ -65,6 +65,7 @@ pub enum S {
     RarityStyle,
     GradeStyle,
     Rescan,
+    Base,
     Account,
     Uninstalled,
     SteamLibs,
@@ -139,6 +140,7 @@ const ROWS: &[Row] = &[
     Row::Item(S::FilePortal),
     Row::Item(S::GroupModTabs),
     Row::Item(S::Rescan),
+    Row::Item(S::Base),
     Row::Head("s_ach"),
     Row::Item(S::TrophyBadges),
     Row::Item(S::RarityStyle),
@@ -211,6 +213,7 @@ fn kind(s: S) -> Kind {
         | S::UiSounds => Kind::Toggle,
         S::Color1 | S::Color2 => Kind::Color,
         S::Rescan
+        | S::Base
         | S::Account
         | S::Sgdb
         | S::SoundStore
@@ -274,6 +277,7 @@ fn label(s: S) -> &'static str {
         S::RarityStyle => "rarity_style",
         S::GradeStyle => "grade_style",
         S::Rescan => "rescan",
+        S::Base => "base",
         S::Account => "account",
         S::Uninstalled => "show_uninstalled",
         S::SteamLibs => "mg_libs",
@@ -669,7 +673,8 @@ impl App {
                 }
             }
             Kind::Button => match s {
-                S::Rescan => {
+                // Filled after every scan.
+                S::Rescan | S::Base => {
                     self.sfx.play(crate::sfx::Sound::Activate);
                     self.rescan()
                 }
@@ -1088,6 +1093,26 @@ impl App {
                         pos2(vr.right() - 156.0, vr.center().y),
                         Align2::RIGHT_CENTER,
                         tr("sgdb_connected"),
+                        font.clone(),
+                        tc,
+                    );
+                }
+                if s == S::Base
+                    && let Some(b) = crate::base::stats()
+                {
+                    let text = match b.doing {
+                        Some((n, all)) => format!("{} / {all}", n + 1),
+                        None => format!(
+                            "{} {}, {}",
+                            b.games,
+                            tr("base_games"),
+                            crate::maint::human(b.bytes)
+                        ),
+                    };
+                    p.text(
+                        pos2(vr.right() - 156.0, vr.center().y),
+                        Align2::RIGHT_CENTER,
+                        text,
                         font.clone(),
                         tc,
                     );

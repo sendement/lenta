@@ -69,26 +69,23 @@ impl SteamData {
                 return;
             }
         };
-        let by_id: HashMap<u32, &account::Owned> = owned.iter().map(|o| (o.appid, o)).collect();
-        for g in games.iter_mut() {
-            if let Some(o) = g.steam_appid.and_then(|id| by_id.get(&id)) {
-                g.playtime_min = g.playtime_min.max(Some(o.playtime_min).filter(|&m| m > 0));
-                g.last_played = g.last_played.max(Some(o.last_played).filter(|&t| t > 0));
-            }
-        }
-        if !cfg.show_uninstalled {
-            return;
-        }
-        let have: HashSet<u32> = games.iter().filter_map(|g| g.steam_appid).collect();
-        let rest: Vec<account::Owned> = owned
-            .into_iter()
-            .filter(|o| !have.contains(&o.appid))
-            .collect();
+        let rest = add_owned(owned, cfg, games);
         let ids: Vec<u32> = rest.iter().map(|o| o.appid).collect();
         crate::sources::web::prefetch_assets(&ids);
         let mut more = crate::sources::steam::uninstalled(&rest);
         crate::sources::web::enrich_with(&mut more, false);
         self.more = more;
+    }
+
+    /// The same from the list kept last time, without the network: shown
+    /// while Steam is asked.
+    pub fn kept(&mut self, cfg: &Config, games: &mut [Game]) {
+        if self.account.is_some()
+            && let Some(owned) = account::owned_kept()
+        {
+            let rest = add_owned(owned, cfg, games);
+            self.more = crate::sources::steam::uninstalled(&rest);
+        }
     }
 
     pub fn hidden(&self) -> HashSet<u32> {
@@ -111,6 +108,23 @@ impl SteamData {
             .map(|t| t.display.clone())
             .unwrap_or_else(|| name.to_string())
     }
+}
+
+/// The account's play time onto the installed games; the others back, if
+/// they are to be shown.
+fn add_owned(owned: Vec<account::Owned>, cfg: &Config, games: &mut [Game]) -> Vec<account::Owned> {
+    let by_id: HashMap<u32, &account::Owned> = owned.iter().map(|o| (o.appid, o)).collect();
+    for g in games.iter_mut() {
+        if let Some(o) = g.steam_appid.and_then(|id| by_id.get(&id)) {
+            g.playtime_min = g.playtime_min.max(Some(o.playtime_min).filter(|&m| m > 0));
+            g.last_played = g.last_played.max(Some(o.last_played).filter(|&t| t > 0));
+        }
+    }
+    if !cfg.show_uninstalled {
+        return Vec::new();
+    }
+    let have: HashSet<u32> = games.iter().filter_map(|g| g.steam_appid).collect();
+    owned.into_iter().filter(|o| !have.contains(&o.appid)).collect()
 }
 
 // ---------------------------------------------------------------- sign-in
