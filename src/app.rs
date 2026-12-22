@@ -206,6 +206,11 @@ pub struct App {
     /// Games whose emulator keeps achievements, watched while they run.
     pub recaps: crate::ui::recap::Recaps,
     pub journal: crate::journal::Shared,
+    /// The journal as it is shown: the profile's, with what was played on
+    /// the other devices (hub.rs).
+    pub story: crate::journal::Shared,
+    /// What `story` was made from: sessions here, the hub's turn, games.
+    story_of: (usize, u64, usize),
     journal_games: crate::journal::Games,
     /// Sessions that ended, for the next frame.
     pub(crate) ended: std::sync::Arc<std::sync::Mutex<Vec<crate::journal::Session>>>,
@@ -349,6 +354,8 @@ impl App {
             gse_seen: Default::default(),
             recaps: Default::default(),
             journal,
+            story: Default::default(),
+            story_of: Default::default(),
             journal_games,
             ended,
             hall: Default::default(),
@@ -486,7 +493,8 @@ impl App {
 
     fn take_scan(&mut self) {
         while let Ok(s) = self.scan_rx.try_recv() {
-            if s.last {
+            let s_last = s.last;
+            if s_last {
                 self.scanning = false;
             }
             let keep = self.games.get(self.home.sel).map(|g| g.key.clone());
@@ -618,6 +626,11 @@ impl App {
             }
             self.home.sel = self.home.sel.min(self.games.len().saturating_sub(1));
             self.store.forget_achievements();
+            // The games' ids may be known only now.
+            self.story_of.2 = usize::MAX;
+            if s_last {
+                self.hub_exchange();
+            }
         }
     }
 
@@ -756,13 +769,61 @@ impl App {
     /// Lenta's own games have no launcher counting their time: the
     /// journal does.
     pub fn own_playtime(&mut self) {
-        let Ok(j) = self.journal.lock() else {
+        let Ok(j) = self.story.lock() else {
             return;
         };
         for g in self.games.iter_mut().filter(|g| g.source == Source::Own) {
             let (minutes, _) = crate::journal::played(&j, &g.key);
             g.playtime_min = (minutes > 0).then_some(minutes);
         }
+    }
+
+    /// Keep `story` with the journal, the hub and the games.
+    pub(crate) fn tell_story(&mut self) {
+        let n = self.journal.lock().map_or(0, |j| j.len());
+        let of = (n, crate::hub::turn(), self.games.len() + self.steam.more.len());
+        if self.story_of == of {
+            return;
+        }
+        let hub = self.story_of.1 != of.1 && self.story_of.1 != 0;
+        self.story_of = of;
+        let games: Vec<(String, String)> = self
+            .steam
+            .more
+            .iter()
+            .chain(&self.games)
+            .flat_map(|g| {
+                // By its title too: a device may not have known its id.
+                [None, g.info_appid()].map(|id| (crate::hub::game_id(id, &g.title), g.key.clone()))
+            })
+            .collect();
+        let all = self.journal.lock().map(|j| crate::hub::sessions(&j, &games));
+        if let (Ok(all), Ok(mut s)) = (all, self.story.lock()) {
+            *s = all;
+        }
+        self.own_playtime();
+        if hub {
+            // Another device's, or another profile's, achievements.
+            self.store.forget_achievements();
+            let others: Vec<Game> = self.games.iter().filter(|g| g.steam_appid.is_none()).cloned().collect();
+            for g in &others {
+                self.store.recount(g);
+            }
+        }
+    }
+
+    /// Meet the other devices in the hub's folder, on a thread.
+    pub fn hub_exchange(&self) {
+        if crate::hub::profile().is_empty() {
+            return;
+        }
+        let games: Vec<Game> = self.games.iter().chain(&self.steam.more).filter(|g| g.emu.is_some()).cloned().collect();
+        let here = self.journal.lock().map(|j| j.clone()).unwrap_or_default();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            crate::hub::exchange(&here, crate::hub::earned_here(&games));
+            ctx.request_repaint();
+        });
     }
 
     pub fn open_game(&mut self, key: String) {
@@ -1583,6 +1644,7 @@ impl eframe::App for App {
         crate::ui::ribbon::size_cards(&self.cfg, ui.ctx().pixels_per_point());
         let ctx = ui.ctx().clone();
         self.take_scan();
+        self.tell_story();
         self.pump_restart();
         self.pump_versions();
         self.pump_sgdb();

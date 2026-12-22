@@ -66,6 +66,8 @@ pub enum S {
     GradeStyle,
     Rescan,
     Base,
+    Hub,
+    HubProfile,
     Account,
     Uninstalled,
     SteamLibs,
@@ -141,6 +143,9 @@ const ROWS: &[Row] = &[
     Row::Item(S::GroupModTabs),
     Row::Item(S::Rescan),
     Row::Item(S::Base),
+    Row::Head("s_hub"),
+    Row::Item(S::Hub),
+    Row::Item(S::HubProfile),
     Row::Head("s_ach"),
     Row::Item(S::TrophyBadges),
     Row::Item(S::RarityStyle),
@@ -214,6 +219,8 @@ fn kind(s: S) -> Kind {
         S::Color1 | S::Color2 => Kind::Color,
         S::Rescan
         | S::Base
+        | S::Hub
+        | S::HubProfile
         | S::Account
         | S::Sgdb
         | S::SoundStore
@@ -278,6 +285,8 @@ fn label(s: S) -> &'static str {
         S::GradeStyle => "grade_style",
         S::Rescan => "rescan",
         S::Base => "base",
+        S::Hub => "hub",
+        S::HubProfile => "hub_profile",
         S::Account => "account",
         S::Uninstalled => "show_uninstalled",
         S::SteamLibs => "mg_libs",
@@ -587,6 +596,7 @@ fn relevant(c: &Config, s: S) -> bool {
         S::BgDim => c.bg_hero,
         S::Account | S::Uninstalled | S::SteamLibs => c.steam,
         S::Prefixes => c.own,
+        S::HubProfile => !crate::hub::local().folder.as_os_str().is_empty(),
         S::AchBanner => c.ach_notify,
         S::BannerPos | S::BannerSize | S::BannerTry => c.ach_notify && c.ach_banner,
         S::AchVolume => c.ach_notify,
@@ -686,6 +696,11 @@ impl App {
                 S::SoundStore => self.go(crate::app::Page::Sounds),
                 S::SteamLibs => self.open_libraries(),
                 S::Prefixes => self.open_prefixes(),
+                S::Hub => self.hub_menu(),
+                S::HubProfile => {
+                    let folder = crate::hub::local().folder;
+                    self.hub_profiles(folder);
+                }
                 S::BannerTry => {
                     // The banner reads the settings from disk.
                     self.cfg.save();
@@ -1085,6 +1100,10 @@ impl App {
                     S::Sgdb => tr("sgdb_connect").to_string(),
                     S::SoundStore | S::SteamLibs | S::Prefixes => tr("open").to_string(),
                     S::BannerTry => tr("banner_show").to_string(),
+                    S::Hub if crate::hub::local().folder.as_os_str().is_empty() => {
+                        tr("hub_choose").to_string()
+                    }
+                    S::Hub | S::HubProfile => tr("open").to_string(),
                     _ if self.scanning => "…".to_string(),
                     _ => "↻".to_string(),
                 };
@@ -1093,6 +1112,25 @@ impl App {
                         pos2(vr.right() - 156.0, vr.center().y),
                         Align2::RIGHT_CENTER,
                         tr("sgdb_connected"),
+                        font.clone(),
+                        tc,
+                    );
+                }
+                if matches!(s, S::Hub | S::HubProfile) {
+                    let l = crate::hub::local();
+                    let text = match (s, crate::hub::went()) {
+                        _ if l.folder.as_os_str().is_empty() => String::new(),
+                        (S::HubProfile, _) => l.profile_name,
+                        (_, Some(Err(e))) => e.chars().take(34).collect(),
+                        _ => match crate::hub::devices().len() {
+                            0 => tr("hub_alone").to_string(),
+                            n => format!("{}: {}", tr("hub_devices"), n + 1),
+                        },
+                    };
+                    p.text(
+                        pos2(vr.right() - 156.0, vr.center().y),
+                        Align2::RIGHT_CENTER,
+                        text,
                         font.clone(),
                         tc,
                     );

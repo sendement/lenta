@@ -458,6 +458,10 @@ impl App {
             .lock()
             .map(|mut e| e.drain(..).collect())
             .unwrap_or_default();
+        if !over.is_empty() {
+            self.tell_story();
+            self.hub_exchange();
+        }
         for s in over {
             self.store.forget_achievements_of(&s.key);
             if let Some(g) = self.games.iter().find(|g| g.key == s.key).cloned() {

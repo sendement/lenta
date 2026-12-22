@@ -87,7 +87,7 @@ fn height(e: &Entry, wide: bool) -> f32 {
 
 impl App {
     fn sessions_of(&self, key: &str) -> Vec<Session> {
-        self.journal
+        self.story
             .lock()
             .map(|j| j.iter().filter(|s| s.key == key).cloned().collect())
             .unwrap_or_default()

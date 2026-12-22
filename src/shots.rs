@@ -2049,6 +2049,7 @@ fn events() {
                     got: 9 + n,
                     total: 40,
                 },
+                profile: String::new(),
             });
         }
         all.reverse();
@@ -2095,7 +2096,8 @@ fn events() {
                 s.end = 0;
             }
         }
-        *h.state().journal.lock().unwrap() = mine;
+        // As many as there were: shown at once, not told anew.
+        *h.state().story.lock().unwrap() = mine;
         h.state_mut().open_game(key);
         let at = h
             .state()
@@ -2555,5 +2557,87 @@ fn offline_base() {
     snap(&mut h, &dir, "offline-game");
     h.state_mut().handle(Action::RightTrigger);
     snap(&mut h, &dir, "offline-achievements");
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
+/// The hub: this device and another one meet in a folder (all in a
+/// temporary place), and what Lenta shows of it.
+///   LENTA_SHOT_DIR=/tmp/shots cargo test hub_meets -- --ignored --nocapture
+#[test]
+#[ignore]
+fn hub_meets() {
+    use crate::app::Page;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let tmp = std::env::temp_dir().join(format!("lenta-hub-shots-{}", std::process::id()));
+    let (data, disk) = (tmp.join("data"), tmp.join("disk"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&disk).unwrap();
+    let _ = std::fs::copy(crate::progs::data_dir().join("programs.json"), data.join("programs.json"));
+    unsafe {
+        std::env::remove_var("LENTA_DRY_RUN");
+        std::env::set_var("LENTA_DATA", &data);
+    }
+    let root = crate::hub::prepare(&disk).unwrap();
+    let me = crate::hub::new_profile(&root, "Ник").unwrap();
+    crate::hub::new_profile(&root, "Гость").unwrap();
+    // What another device left there.
+    let games = crate::sources::scan(&crate::config::Config::default());
+    let g = games.iter().find(|g| g.source == crate::game::Source::Own).expect("an own game");
+    let now = crate::progs::now();
+    let s = crate::journal::Session {
+        key: "own:elsewhere".into(),
+        title: g.title.clone(),
+        appid: g.info_appid(),
+        start: now - 86400,
+        end: now - 86400 + 7200,
+        secs: 7200,
+        ..Default::default()
+    };
+    let other = root.join("profiles").join(&me.id).join("ab12");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("device.json"), br#"{"name":"rog-ally"}"#).unwrap();
+    std::fs::write(other.join("journal.json"), serde_json::to_vec(&vec![s]).unwrap()).unwrap();
+    crate::hub::join(&root, &me).unwrap();
+    crate::hub::exchange(&[], crate::hub::earned_here(&games));
+    assert_eq!(crate::hub::went(), Some(Ok(())));
+    assert_eq!(crate::hub::devices(), ["rog-ally"]);
+    unsafe { std::env::set_var("LENTA_DRY_RUN", "1") };
+
+    let mut h = harness([1600.0, 900.0]);
+    h.state_mut().cfg.lang = crate::i18n::Lang::Ru;
+    crate::i18n::set(crate::i18n::Lang::Ru);
+    for _ in 0..300 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    settle(&mut h, 5);
+    // Two hours on the other device are this game's here.
+    assert_eq!(h.state().game_by_key(&g.key).unwrap().playtime_min, Some(120));
+    h.state_mut().go(Page::Settings);
+    for _ in 0..200 {
+        h.state_mut().handle(Action::Down);
+    }
+    settle(&mut h, 20);
+    for _ in 0..14 {
+        h.state_mut().handle(Action::Up);
+    }
+    snap(&mut h, &dir, "hub-settings");
+    h.state_mut().hub_menu();
+    snap(&mut h, &dir, "hub-menu");
+    h.state_mut().modals.choose = None;
+    h.state_mut().hub_profiles(root.clone());
+    snap(&mut h, &dir, "hub-profiles");
+    h.state_mut().modals.choose = None;
+    // The folder browser gives the folder it is in.
+    let got = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let out = got.clone();
+    h.state_mut().pick_folder("Где держать хаб", move |_, p| *out.borrow_mut() = Some(p));
+    h.state_mut().handle(Action::Accept);
+    snap(&mut h, &dir, "hub-folder");
+    h.state_mut().handle(Action::Accept);
+    assert_eq!(*got.borrow(), dirs::home_dir());
     std::fs::remove_dir_all(tmp).unwrap();
 }

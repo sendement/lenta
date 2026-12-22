@@ -43,6 +43,9 @@ pub struct Session {
     pub got: Vec<Got>,
     pub before: Tally,
     pub after: Tally,
+    /// Who played (hub.rs); empty: before there were profiles.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub profile: String,
 }
 
 impl Session {
@@ -260,6 +263,7 @@ fn finish(key: String, info: Info, o: Open) -> Option<Session> {
         start: o.start,
         end: o.seen,
         secs: o.secs,
+        profile: crate::hub::profile(),
         ..Default::default()
     };
     if let Some(list) = info.want.and_then(|w| w.load(true)) {

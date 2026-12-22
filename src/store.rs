@@ -112,9 +112,15 @@ impl Want {
                         .or_else(|| lower.get(&a.id.to_lowercase()))
                         .copied();
                 }
+                crate::hub::mix(save.appid, &mut l);
                 l
             }),
-            (None, None) => own_id.and_then(|id| web::achievement_list(id, lang)),
+            (None, None) => own_id.and_then(|id| {
+                web::achievement_list(id, lang).map(|mut l| {
+                    crate::hub::mix(id, &mut l);
+                    l
+                })
+            }),
         }
     }
 }

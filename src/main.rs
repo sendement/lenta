@@ -14,6 +14,7 @@ mod fanfare;
 mod fonts;
 mod game;
 mod gse;
+mod hub;
 mod i18n;
 mod images;
 mod input;

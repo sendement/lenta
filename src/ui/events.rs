@@ -150,7 +150,7 @@ impl App {
     /// The sessions (short ones close together as one), the latest first.
     fn diary(&self) -> Vec<Visit> {
         let mut v = self
-            .journal
+            .story
             .lock()
             .map(|j| journal::visits(&j))
             .unwrap_or_default();
@@ -185,7 +185,7 @@ impl App {
             g.working = true;
         }
         self.events.fresh = true;
-        let journal = self.journal.lock().map(|j| j.clone()).unwrap_or_default();
+        let journal = self.story.lock().map(|j| j.clone()).unwrap_or_default();
         let mut games: Vec<(u64, u32)> = self
             .games
             .iter()
@@ -254,7 +254,7 @@ impl App {
     fn events_len(&self) -> usize {
         match self.events.tab {
             0 => self.diary().len(),
-            1 => self.journal.lock().map_or(0, |j| {
+            1 => self.story.lock().map_or(0, |j| {
                 journal::summary(&j, first_day(self.events.period))
                     .games
                     .len()
@@ -279,7 +279,7 @@ impl App {
                 }
             }
             1 => {
-                let key = self.journal.lock().ok().and_then(|j| {
+                let key = self.story.lock().ok().and_then(|j| {
                     journal::summary(&j, first_day(self.events.period))
                         .games
                         .get(i)
@@ -682,7 +682,7 @@ impl App {
         let p = ui.painter_at(area.expand2(vec2(16.0, 0.0)));
         let (c1, c2) = self.accent;
         let id = ui.id().with("stats");
-        let all = self.journal.lock().map(|j| j.clone()).unwrap_or_default();
+        let all = self.story.lock().map(|j| j.clone()).unwrap_or_default();
         // The period.
         let mut x = area.left();
         for (i, (_, key)) in PERIODS.iter().enumerate() {
@@ -1123,7 +1123,7 @@ impl App {
         self.page == Page::Events
             && self.events.tab == 0
             && self
-                .journal
+                .story
                 .lock()
                 .is_ok_and(|j| j.iter().rev().take(8).any(|s| s.tier_reached().is_some()))
     }

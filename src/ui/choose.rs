@@ -49,6 +49,8 @@ pub struct Choose {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Place,
+    /// This folder is the one (when a folder is picked).
+    Here,
     Up,
     Dir,
     File,
@@ -72,6 +74,8 @@ pub struct Files {
     /// Every file, not only the kinds asked for.
     pub all: bool,
     pub exts: Vec<String>,
+    /// A folder is picked, not a file.
+    pub folder: bool,
     /// Where it was in each folder left, to come back to it.
     pub came_from: Vec<(PathBuf, usize)>,
     done: Option<Picked>,
@@ -313,6 +317,7 @@ impl App {
             scroll: 0.0,
             all: false,
             exts,
+            folder: false,
             came_from: Vec::new(),
             done: Some(Box::new(done)),
         };
@@ -322,6 +327,26 @@ impl App {
             f.sel = 0;
         }
         self.modals.files = Some(f);
+    }
+
+    /// Pick a folder, in Lenta's browser.
+    pub fn pick_folder(
+        &mut self,
+        title: impl Into<String>,
+        done: impl FnOnce(&mut App, PathBuf) + 'static,
+    ) {
+        self.modals.files = Some(Files {
+            title: title.into(),
+            dir: None,
+            rows: places(),
+            sel: 0,
+            scroll: 0.0,
+            all: false,
+            exts: Vec::new(),
+            folder: true,
+            came_from: Vec::new(),
+            done: Some(Box::new(done)),
+        });
     }
 
     /// The system's window answered.
@@ -346,9 +371,20 @@ impl App {
         }
         let old = f.dir.clone();
         f.rows = match &dir {
-            Some(d) => list(d, &f.exts, f.all),
+            Some(d) => list(d, &f.exts, f.all && !f.folder),
             None => places(),
         };
+        if let (true, Some(d)) = (f.folder, &dir) {
+            f.rows.insert(
+                0,
+                Entry {
+                    name: tr("fp_here").to_string(),
+                    sub: d.display().to_string(),
+                    path: d.clone(),
+                    kind: Kind::Here,
+                },
+            );
+        }
         f.dir = dir;
         f.scroll = 0.0;
         f.sel = 0;
@@ -357,7 +393,7 @@ impl App {
             if let Some(i) = old.and_then(|o| f.rows.iter().position(|e| e.path == o)) {
                 f.sel = i;
             }
-        } else if f.rows.len() > 1 && f.dir.is_some() {
+        } else if f.rows.len() > 1 && f.dir.is_some() && !f.folder {
             f.sel = 1;
         }
     }
@@ -390,7 +426,7 @@ impl App {
         match e.kind {
             Kind::Up => self.files_up(),
             Kind::Place | Kind::Dir => self.files_open(Some(e.path), false),
-            Kind::File => {
+            Kind::File | Kind::Here => {
                 let done = f.done.take();
                 self.modals.files = None;
                 if let Some(d) = done {
@@ -603,6 +639,7 @@ impl App {
             .map(|e| {
                 let icon = match e.kind {
                     Kind::Place => "◆",
+                    Kind::Here => "✓",
                     Kind::Up => "↰",
                     Kind::Dir => "▸",
                     Kind::File => "•",
