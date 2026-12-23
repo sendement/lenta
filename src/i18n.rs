@@ -912,8 +912,6 @@ pub fn tr(key: &str) -> &'static str {
         "glow" => ("Glow", "Свечение"),
         "bg_hero" => ("Game art behind", "Арт игры на фоне"),
         "bg_move" => ("Background drifts", "Движение фона"),
-        "bg_slow" => ("Slowly", "Медленно"),
-        "bg_faster" => ("Faster", "Быстрее"),
         "depth" => ("Depth and transitions", "Глубина и переходы"),
         "splash" => ("Launch screen", "Экран запуска игры"),
         "splash_wait" => ("Starting…", "Запускаем…"),

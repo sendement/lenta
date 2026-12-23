@@ -3467,6 +3467,13 @@ fn drifting() {
     }
     h.state_mut().handle(Action::Accept);
     snap(&mut h, &dir, "drift-game");
+    h.state_mut().handle(Action::Back);
+    // Its slider.
+    h.state_mut().page = Page::Settings;
+    h.state_mut().settings_tab(2);
+    h.state_mut().handle(Action::Down);
+    h.state_mut().cfg.bg_move = 0.6;
+    snap(&mut h, &dir, "drift-slider");
 }
 
 /// Depth, the card's flight there and back, and the launch screen (nothing

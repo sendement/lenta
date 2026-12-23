@@ -237,6 +237,7 @@ fn kind(s: S) -> Kind {
         S::Rounding => sl(0.0, 40.0, 1.0),
         S::Glow => sl(0.0, 2.0, 0.1),
         S::BgDim => sl(0.0, 0.9, 0.05),
+        S::BgMove => sl(0.0, 1.0, 0.05),
         S::Speed => sl(0.3, 2.5, 0.1),
         S::MusicVolume | S::SoundVolume => sl(0.05, 1.0, 0.05),
         S::Fullscreen
@@ -377,6 +378,7 @@ fn slider_ref(c: &mut Config, s: S) -> Option<&mut f32> {
         S::Rounding => &mut c.rounding,
         S::Glow => &mut c.glow,
         S::BgDim => &mut c.bg_dim,
+        S::BgMove => &mut c.bg_move,
         S::Speed => &mut c.speed,
         S::MusicVolume => &mut c.music_volume,
         S::SoundVolume => &mut c.sound_volume,
@@ -493,10 +495,6 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
             use crate::config::RarityStyle as R;
             c.rarity_style = cycle(&[R::Rim, R::Glow, R::Comet], c.rarity_style, d)
         }
-        S::BgMove => {
-            use crate::config::BgMove as M;
-            c.bg_move = cycle(&[M::Off, M::Slow, M::Faster], c.bg_move, d)
-        }
         S::GradeStyle => {
             use crate::config::GradeStyle as G;
             c.grade_style = cycle(&[G::Flow, G::Metal, G::Aurora], c.grade_style, d)
@@ -604,14 +602,6 @@ fn choice_text(c: &Config, s: S) -> &'static str {
             2 => "fe_lots",
             _ => "fe_some",
         },
-        S::BgMove => {
-            use crate::config::BgMove as M;
-            match c.bg_move {
-                M::Off => "off",
-                M::Slow => "bg_slow",
-                M::Faster => "bg_faster",
-            }
-        }
         S::GradeStyle => {
             use crate::config::GradeStyle as G;
             match c.grade_style {
@@ -667,7 +657,7 @@ fn slider_text(s: S, v: f32) -> String {
         S::Size | S::Spacing | S::Rounding => format!("{v:.0}"),
         S::SelScale | S::Speed => format!("×{v:.2}"),
         S::Tilt => format!("{v:.0}°"),
-        S::Dim | S::BgDim | S::MusicVolume | S::SoundVolume => {
+        S::Dim | S::BgDim | S::BgMove | S::MusicVolume | S::SoundVolume => {
             if v <= 0.001 {
                 tr("off").to_string()
             } else {

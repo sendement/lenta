@@ -34,15 +34,41 @@ pub fn blob(p: &egui::Painter, c: Pos2, radius: f32, color: Color32) {
     p.add(m);
 }
 
-/// The part of the art shown at `t` seconds as it drifts (`None`: it stands):
-/// a little closer than [`card::cover_uv`]'s and going round about the same
-/// place, wide along the side there is more of. `push`: moved by so much of
-/// the screen. Always inside the picture.
-pub(crate) fn drift(tex: Vec2, screen: Vec2, t: Option<f64>, push: Vec2) -> Rect {
+/// How the art behind drifts.
+#[derive(Default)]
+pub struct Drift {
+    /// Seconds of it, at the usual speed; never a jump when that is changed.
+    at: f64,
+    /// 0: it stands in its place, 1: it goes all the way it may.
+    loose: f32,
+    /// The looks' clock when last seen.
+    clock: f64,
+}
+
+impl Drift {
+    fn step(&mut self, clock: f64, rate: f32) {
+        let dt = (clock - self.clock).max(0.0);
+        self.clock = clock;
+        self.at += dt * rate as f64;
+        let by = dt as f32 / 3.0;
+        self.loose = (self.loose + if rate > 0.0 { by } else { -by }).clamp(0.0, 1.0);
+    }
+
+    /// Softly at both ends.
+    fn free(&self) -> f32 {
+        self.loose * self.loose * (3.0 - 2.0 * self.loose)
+    }
+}
+
+/// The part of the art shown at `t` seconds as it drifts: `near` times closer
+/// than [`card::cover_uv`]'s (more by itself when `loose`) and going round
+/// about the same place, wide along the side there is more of. `push`: moved
+/// by so much of the screen. Always inside the picture.
+pub(crate) fn drift(tex: Vec2, screen: Vec2, t: f64, loose: f32, near: f32, push: Vec2) -> Rect {
     // Times that don't meet, so it never seems to repeat.
-    let wave = |period: f64| t.map_or(0.0, |t| (t / period * std::f64::consts::TAU).sin() as f32);
+    let wave = |period: f64| loose * (t / period * std::f64::consts::TAU).sin() as f32;
     let still = card::cover_uv(tex, screen);
-    let size = still.size() / (if t.is_some() { 1.1 } else { 1.05 } + 0.03 * wave(71.0));
+    let size = still.size() / (near + (1.1 - near) * loose + 0.03 * wave(71.0));
     // At most a tenth of the screen each way: wide art would race.
     let go = |from: f32, len: f32, wave: f32| {
         let room = from.min(1.0 - from - len).max(0.0);
@@ -126,7 +152,10 @@ impl App {
         }
         let k = self.ease(5.0);
         let n = self.bgs.len();
-        let (drifted, push) = (self.bg_time(), self.art_push());
+        let push = self.art_push();
+        self.drift.step(self.calm.time, self.bg_rate());
+        // Room for the push.
+        let near = if self.cfg.depth { 1.05 } else { 1.0 };
         let dim = Color32::from_gray(((1.0 - self.cfg.bg_dim) * 255.0) as u8);
         for i in 0..n {
             let (key, mut a) = self.bgs[i].clone();
@@ -139,10 +168,7 @@ impl App {
             }
             self.bgs[i].1 = a;
             if let Some(t) = self.images.get(&key.0, key.1) {
-                let uv = match drifted {
-                    None if !self.cfg.depth => card::cover_uv(t.size, full.size()),
-                    at => drift(t.size, full.size(), at, push),
-                };
+                let uv = drift(t.size, full.size(), self.drift.at, self.drift.free(), near, push);
                 p.image(t.handle.id(), full, uv, dim.gamma_multiply(a));
             }
         }
@@ -226,14 +252,15 @@ impl App {
         }
     }
 
-    /// How long the art behind has drifted, if it does.
-    pub(crate) fn bg_time(&self) -> Option<f64> {
-        use crate::config::BgMove;
-        match self.cfg.bg_move {
-            BgMove::Off => None,
-            BgMove::Slow => Some(self.calm.time),
-            BgMove::Faster => Some(self.calm.time * 2.2),
-        }
+    /// How fast the art behind drifts, times the usual (at 35 %): finer at
+    /// the slow end, eight times at the other.
+    pub(crate) fn bg_rate(&self) -> f32 {
+        self.cfg.bg_move.clamp(0.0, 1.0).powi(2) * 8.0
+    }
+
+    /// Does it move, or go back to its place?
+    pub(crate) fn bg_drifts(&self) -> bool {
+        !self.bgs.is_empty() && (self.cfg.bg_move > 0.0 || self.drift.loose > 0.0)
     }
 
     fn background_art(&mut self) -> Option<(Art, Kind)> {
@@ -711,10 +738,10 @@ mod tests {
             vec2(1920.0, 1080.0),
             vec2(600.0, 900.0),
         ] {
-            let mut was = drift(tex, screen, Some(0.0), Vec2::ZERO);
+            let mut was = drift(tex, screen, 0.0, 1.0, 1.05, Vec2::ZERO);
             let (mut lo, mut hi) = (was.min.x, was.min.x);
             for i in 1..6000 {
-                let r = drift(tex, screen, Some(i as f64 * 0.1), Vec2::ZERO);
+                let r = drift(tex, screen, i as f64 * 0.1, 1.0, 1.05, Vec2::ZERO);
                 assert!(
                     r.min.x >= 0.0 && r.min.y >= 0.0 && r.max.x <= 1.0 && r.max.y <= 1.0,
                     "{tex:?} {r:?}"
@@ -730,8 +757,30 @@ mod tests {
             }
             assert!((hi - lo) / was.width() * screen.x > 80.0, "{tex:?}");
             // Pushed too far, it stops at the edge.
-            let r = drift(tex, screen, None, vec2(3.0, -3.0));
+            let r = drift(tex, screen, 9.0, 0.0, 1.05, vec2(3.0, -3.0));
             assert!((r.max.x - 1.0).abs() < 0.001 && r.min.y == 0.0);
+            // Standing, it is all of it that fits.
+            let r = drift(tex, screen, 9.0, 0.0, 1.0, Vec2::ZERO);
+            let s = card::cover_uv(tex, screen);
+            assert!((r.min - s.min).length() < 0.001 && (r.max - s.max).length() < 0.001);
         }
+    }
+
+    #[test]
+    fn no_jump_when_the_speed_changes() {
+        let (mut d, tex, screen) = (Drift::default(), vec2(1920.0, 1080.0), vec2(1920.0, 1080.0));
+        let mut was = None::<Rect>;
+        let mut clock = 0.0;
+        for i in 0..3000 {
+            clock += 0.033;
+            // Off, fast at once, slow, off again.
+            d.step(clock, [0.0, 8.0, 1.0, 0.0][i / 750]);
+            let r = drift(tex, screen, d.at, d.free(), 1.0, Vec2::ZERO);
+            if let Some(w) = was {
+                assert!(((r.min - w.min) * screen).length() < 5.0, "{i}: {w:?} {r:?}");
+            }
+            was = Some(r);
+        }
+        assert_eq!(d.loose, 0.0);
     }
 }

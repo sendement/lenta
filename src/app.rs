@@ -288,6 +288,7 @@ pub struct App {
     pub tone: (Color32, Color32, f32),
     /// Backgrounds cross-fading: (art, opacity).
     pub bgs: Vec<((Art, Kind), f32)>,
+    pub drift: crate::ui::home::Drift,
     /// The scale over the system's own, and the screen it came from (its
     /// connector and size, to notice another one).
     pub zoom: f32,
@@ -441,6 +442,7 @@ impl App {
                 0.0,
             ),
             bgs: Vec::new(),
+            drift: Default::default(),
             zoom: 1.0,
             screen: None,
             last_frame: None,
@@ -2012,9 +2014,11 @@ impl eframe::App for App {
         if focused && !calm && self.shining() {
             ctx.request_repaint_after(Duration::from_millis(16));
         }
-        if focused && !calm && (self.mood_up() || !self.bgs.is_empty() && self.bg_time().is_some()) {
-            // The art behind drifts, what is in the air before it too.
-            ctx.request_repaint_after(Duration::from_millis(33));
+        if focused && !calm && (self.mood_up() || self.bg_drifts()) {
+            // The art behind drifts, what is in the air before it too. Fast,
+            // it would go by jerks at thirty frames.
+            let fast = self.bg_drifts() && self.bg_rate() > 2.5;
+            ctx.request_repaint_after(Duration::from_millis(if fast { 16 } else { 33 }));
         }
         if self.animating() {
             ctx.request_repaint();

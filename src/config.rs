@@ -48,12 +48,20 @@ pub enum Festive {
     Halloween,
 }
 
-/// How the game's art behind drifts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BgMove {
-    Off,
-    Slow,
-    Faster,
+/// How fast the art behind drifts, 0..1; it was one of three words once.
+fn bg_move<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Old {
+        Now(f32),
+        Word(String),
+    }
+    Ok(match Old::deserialize(d)? {
+        Old::Now(v) if v.is_finite() => v.clamp(0.0, 1.0),
+        Old::Word(w) if w == "Off" => 0.0,
+        Old::Word(w) if w == "Faster" => 0.5,
+        _ => 0.35,
+    })
 }
 
 /// What hangs in the air before the game's art.
@@ -142,7 +150,8 @@ pub struct Config {
     pub bg_hero: bool,
     pub bg_dim: f32,
     pub bg_tint: bool,
-    pub bg_move: BgMove,
+    #[serde(deserialize_with = "bg_move")]
+    pub bg_move: f32,
     /// The art lags behind the ribbon, cards fly to their pages.
     pub depth: bool,
     pub mood: Mood,
@@ -264,7 +273,7 @@ impl Default for Config {
             bg_hero: true,
             bg_dim: 0.55,
             bg_tint: true,
-            bg_move: BgMove::Slow,
+            bg_move: 0.35,
             depth: true,
             splash: true,
             mood: Mood::Auto,
@@ -340,5 +349,21 @@ impl Config {
                 let _ = std::fs::rename(tmp, p);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drift_of_old_and_new() {
+        let of = |t: &str| toml::from_str::<Config>(t).unwrap().bg_move;
+        assert_eq!(of("bg_move = \"Off\""), 0.0);
+        assert_eq!(of("bg_move = \"Slow\""), 0.35);
+        assert_eq!(of("bg_move = \"Faster\""), 0.5);
+        assert_eq!(of("bg_move = 0.8"), 0.8);
+        assert_eq!(of("bg_move = 1"), 1.0);
+        assert_eq!(of("speed = 1.0"), 0.35);
     }
 }

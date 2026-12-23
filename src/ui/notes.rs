@@ -33,7 +33,7 @@ pub fn note(s: S) -> &'static str {
         S::Color2 => ("The gradient's second colour.", "Второй цвет градиента."),
         S::Glow => ("How strongly the chosen card glows.", "Насколько сильно светится выбранная карточка."),
         S::BgHero => ("The chosen game's art behind everything.", "Арт выбранной игры на заднем плане."),
-        S::BgMove => ("The art slowly drifts.", "Арт медленно плывёт."),
+        S::BgMove => ("How fast the art behind drifts; at zero it stands still.", "Как быстро плывёт арт на фоне; на нуле он стоит на месте."),
         S::BgDim => ("The darker, the easier the text is to read.", "Чем темнее, тем легче читать текст."),
         S::BgTint => ("The accent's colour glows softly in the corners.", "По углам мягко светится цвет акцента."),
         S::Mood => ("Embers, dust, fog or fireflies in the air. By the game: chosen by its art's colours, and not shown during a holiday.", "Искры, пыль, туман или светлячки в воздухе. «Под игру» выбирает по цветам арта и уступает место праздничному оформлению."),
