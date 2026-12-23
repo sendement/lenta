@@ -46,6 +46,10 @@ pub enum S {
     BgMove,
     Depth,
     Splash,
+    Mood,
+    CardLife,
+    Saver,
+    SaverTry,
     Festive,
     FestiveFx,
     FestiveColors,
@@ -111,6 +115,7 @@ const ROWS: &[Row] = &[
     Row::Item(S::TiltMode),
     Row::Item(S::Rounding),
     Row::Item(S::Reflection),
+    Row::Item(S::CardLife),
     Row::Item(S::Titles),
     Row::Head("s_accent"),
     Row::Item(S::AccentMode),
@@ -122,12 +127,16 @@ const ROWS: &[Row] = &[
     Row::Item(S::BgMove),
     Row::Item(S::BgDim),
     Row::Item(S::BgTint),
+    Row::Item(S::Mood),
     Row::Item(S::Depth),
     Row::Item(S::Splash),
     Row::Item(S::Festive),
     Row::Item(S::FestiveFx),
     Row::Item(S::FestiveColors),
     Row::Item(S::Rest),
+    Row::Head("s_saver"),
+    Row::Item(S::Saver),
+    Row::Item(S::SaverTry),
     Row::Head("s_general"),
     Row::Item(S::Lang),
     Row::Item(S::Fullscreen),
@@ -217,6 +226,7 @@ fn kind(s: S) -> Kind {
         | S::Looped
         | S::Depth
         | S::Splash
+        | S::CardLife
         | S::FestiveColors
         | S::Rest
         | S::Steam
@@ -245,6 +255,7 @@ fn kind(s: S) -> Kind {
         | S::SoundStore
         | S::SteamLibs
         | S::Prefixes
+        | S::SaverTry
         | S::BannerTry => Kind::Button,
         _ => Kind::Choice,
     }
@@ -284,6 +295,10 @@ fn label(s: S) -> &'static str {
         S::Looped => "looped",
         S::Depth => "depth",
         S::Splash => "splash",
+        S::Mood => "mood",
+        S::CardLife => "card_life",
+        S::Saver => "saver",
+        S::SaverTry => "saver_try",
         S::Festive => "festive",
         S::FestiveFx => "festive_fx",
         S::FestiveColors => "festive_colors",
@@ -356,6 +371,7 @@ fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
         S::Looped => &mut c.looped,
         S::Depth => &mut c.depth,
         S::Splash => &mut c.splash,
+        S::CardLife => &mut c.card_life,
         S::FestiveColors => &mut c.festive_colors,
         S::Rest => &mut c.rest,
         S::Steam => &mut c.steam,
@@ -420,6 +436,11 @@ fn choice_step(c: &mut Config, s: S, d: i32) {
                 d,
             )
         }
+        S::Mood => {
+            use crate::config::Mood as M;
+            c.mood = cycle(&[M::Off, M::Auto, M::Embers, M::Dust, M::Fog, M::Fireflies], c.mood, d)
+        }
+        S::Saver => c.saver = cycle(&crate::ui::saver::AFTER, c.saver, d),
         S::SavesEvery => c.saves_every = cycle(&crate::ui::saves::EVERY, c.saves_every, d),
         S::SavesKeep => c.saves_keep = cycle(&crate::ui::saves::KEEP, c.saves_keep, d),
         S::BannerSize => c.banner_size = cycle(&[80, 100, 125, 150], c.banner_size, d),
@@ -502,6 +523,24 @@ fn choice_text(c: &Config, s: S) -> &'static str {
             };
         }
         S::SavesEvery => return crate::ui::saves::every_text(c.saves_every),
+        S::Mood => {
+            use crate::config::Mood as M;
+            match c.mood {
+                M::Off => "off",
+                M::Auto => "mood_auto",
+                M::Embers => "mood_embers",
+                M::Dust => "mood_dust",
+                M::Fog => "mood_fog",
+                M::Fireflies => "mood_flies",
+            }
+        }
+        S::Saver => match c.saver {
+            0 => "off",
+            2 => "saver_2",
+            10 => "saver_10",
+            20 => "saver_20",
+            _ => "saver_5",
+        },
         S::SavesKeep => {
             return match c.saves_keep {
                 5 => "5",
@@ -755,6 +794,7 @@ impl App {
                     let folder = crate::hub::local().folder;
                     self.hub_profiles(folder);
                 }
+                S::SaverTry => self.saver_start(),
                 S::BannerTry => {
                     // The banner reads the settings from disk.
                     self.cfg.save();
@@ -1153,7 +1193,7 @@ impl App {
                     S::Sgdb if self.sgdb.has_key == Some(true) => tr("sgdb_disconnect").to_string(),
                     S::Sgdb => tr("sgdb_connect").to_string(),
                     S::SoundStore | S::SteamLibs | S::Prefixes => tr("open").to_string(),
-                    S::BannerTry => tr("banner_show").to_string(),
+                    S::BannerTry | S::SaverTry => tr("banner_show").to_string(),
                     S::Hub if crate::hub::local().folder.as_os_str().is_empty() => {
                         tr("hub_choose").to_string()
                     }
@@ -1360,6 +1400,7 @@ impl App {
                 pulse,
                 trophies: None,
                 hide: false,
+                life: Default::default(),
             },
         );
     }

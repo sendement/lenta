@@ -31,6 +31,8 @@ pub mod sgdb;
 pub mod sidebar;
 pub mod sounds;
 pub mod stage;
+pub mod mood;
+pub mod saver;
 pub mod start;
 pub mod steam;
 pub mod steamdb;

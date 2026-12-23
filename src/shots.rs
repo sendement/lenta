@@ -3592,3 +3592,91 @@ fn goes_round() {
     h.state_mut().handle(Action::Left);
     assert_eq!(h.state().home.sel, 0);
 }
+
+/// The living card, what hangs in the air, and the screensaver.
+#[test]
+#[ignore]
+fn living() {
+    use crate::config::{Festive, Mood};
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness_at([1600.0, 900.0], 0.033);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let shot = |h: &mut Harness<'static, App>, name: &str| {
+        let img = h.render().expect("render");
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).unwrap();
+            img.save(d.join(format!("{name}.png"))).unwrap();
+        }
+    };
+    h.state_mut().cfg.festive = Festive::Off;
+    h.state_mut().cfg.bg_dim = 0.4;
+    h.state_mut().cfg.mood = Mood::Off;
+    settle(&mut h, 30);
+    // The light on its way over the card.
+    for _ in 0..1500 {
+        h.step();
+        if h.state().shining() && h.state().card_life().sheen[0].0 > 0.4 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(h.state().shining());
+    shot(&mut h, "shine");
+    h.state_mut().stage.stick = egui::vec2(1.0, -0.6);
+    settle(&mut h, 25);
+    assert!(!h.state().stage_moving(), "held, it stands still");
+    shot(&mut h, "lean");
+    h.state_mut().stage.stick = egui::Vec2::ZERO;
+    for (m, name) in [
+        (Mood::Embers, "embers"),
+        (Mood::Dust, "dust"),
+        (Mood::Fog, "fog"),
+        (Mood::Fireflies, "flies"),
+    ] {
+        h.state_mut().cfg.mood = m;
+        h.state_mut().calm.time += 31.0;
+        settle(&mut h, 40);
+        assert!(h.state().mood_up());
+        shot(&mut h, name);
+    }
+    h.state_mut().cfg.mood = Mood::Fog;
+    h.state_mut().handle(Action::Accept);
+    settle(&mut h, 40);
+    shot(&mut h, "fog-page");
+    h.state_mut().handle(Action::Back);
+    settle(&mut h, 10);
+    h.state_mut().cfg.mood = Mood::Off;
+    settle(&mut h, 40);
+    assert!(!h.state().mood_up());
+    // Left alone: not before its time; what is pressed only ends it.
+    h.state_mut().cfg.saver = 5;
+    let long_ago = std::time::Duration::from_secs(299);
+    h.state_mut().saver_tick(true, long_ago);
+    assert!(!h.state().saver_up());
+    h.state_mut().saver_start();
+    assert!(h.state().saver_up());
+    settle(&mut h, 60);
+    assert!(h.state().saver_covers());
+    shot(&mut h, "saver-0");
+    for i in 1..3 {
+        for _ in 0..500 {
+            h.step();
+            std::thread::sleep(std::time::Duration::from_millis(33));
+            if h.state().saver_n() > i {
+                break;
+            }
+        }
+        settle(&mut h, 60);
+        shot(&mut h, &format!("saver-{i}"));
+    }
+    h.state_mut().handle(Action::Accept);
+    assert!(h.state().game.is_none() && !h.state().saver_up());
+    settle(&mut h, 15);
+    assert!(h.state().saver.is_none());
+}

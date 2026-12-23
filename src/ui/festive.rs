@@ -244,7 +244,7 @@ pub fn draw(p: &Painter, r: Rect, h: Festive, t: f64, fx: u32, layer: Layer, rib
     }
 }
 
-fn hash(i: u32, k: u32) -> f32 {
+pub(super) fn hash(i: u32, k: u32) -> f32 {
     let mut x = i.wrapping_mul(0x9E37_79B9) ^ k.wrapping_mul(0x85EB_CA6B) ^ 0x2545_F491;
     x ^= x >> 16;
     x = x.wrapping_mul(0x7FEB_352D);

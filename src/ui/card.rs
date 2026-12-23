@@ -21,6 +21,8 @@ pub struct Pose {
     /// Radians.
     pub angle: f32,
     pub axis: Axis,
+    /// Leaned besides, radians: the right side and the bottom away.
+    pub lean: Vec2,
     pub radius: f32,
 }
 
@@ -31,6 +33,7 @@ impl Pose {
             size: rect.size(),
             angle: 0.0,
             axis: Axis::Upright,
+            lean: Vec2::ZERO,
             radius,
         }
     }
@@ -46,6 +49,14 @@ impl Pose {
         let (x, y, z) = match self.axis {
             Axis::Upright => (p.x * c, p.y, p.x * s),
             Axis::Level => (p.x, p.y * c, p.y * s),
+        };
+        let (x, y, z) = if self.lean == Vec2::ZERO {
+            (x, y, z)
+        } else {
+            let (s, c) = self.lean.x.sin_cos();
+            let (x, z) = (x * c - z * s, x * s + z * c);
+            let (s, c) = self.lean.y.sin_cos();
+            (x, y * c - z * s, y * s + z * c)
         };
         let k = f / (f + z).max(f * 0.2);
         self.center + vec2(x * k, y * k)
@@ -124,6 +135,54 @@ pub fn cover_uv(tex: Vec2, card: Vec2) -> Rect {
         // Keep the top (titles and faces sit there more often).
         Rect::from_min_size(pos2(0.0, (1.0 - h) * 0.3), vec2(1.0, h))
     }
+}
+
+/// What of a convex outline has `s` from `lo` to `hi`.
+fn band(pts: &[Vec2], s: &dyn Fn(Vec2) -> f32, lo: f32, hi: f32) -> Vec<Vec2> {
+    let cut = |pts: &[Vec2], inside: &dyn Fn(f32) -> f32| -> Vec<Vec2> {
+        let mut out = Vec::new();
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (x, y) = (inside(s(a)), inside(s(b)));
+            if x >= 0.0 {
+                out.push(a);
+            }
+            if (x >= 0.0) != (y >= 0.0) {
+                out.push(a + (b - a) * (x / (x - y)));
+            }
+        }
+        out
+    };
+    cut(&cut(pts, &|v| v - lo), &|v| hi - v)
+}
+
+/// A slanting light on the card's face, its middle at `at` (0 the left
+/// edge, 1 the right one), `wide` to each side.
+pub fn sheen(painter: &Painter, pose: &Pose, at: f32, wide: f32, strength: f32) {
+    if strength <= 0.01 || !(-wide..=1.0 + wide).contains(&at) {
+        return;
+    }
+    const SLANT: f32 = 0.45;
+    let long = pose.size.x + pose.size.y * SLANT;
+    let s = |p: Vec2| (p.x + p.y * SLANT) / long + 0.5;
+    let outline: Vec<Vec2> = pose.outline().into_iter().map(|p| p.0).collect();
+    let mut mesh = Mesh::default();
+    const N: i32 = 12;
+    for i in 0..N {
+        let edge = |i: i32| at + wide * (i as f32 / N as f32 * 2.0 - 1.0);
+        let pts = band(&outline, &s, edge(i), edge(i + 1));
+        let first = mesh.vertices.len() as u32;
+        for p in &pts {
+            let k = ((s(*p) - at) / wide).clamp(-1.0, 1.0);
+            let v = (255.0 * strength * (k * std::f32::consts::FRAC_PI_2).cos().powi(2)) as u8;
+            // Added to the art, as light is.
+            mesh.colored_vertex(pose.project(*p), Color32::from_rgba_premultiplied(v, v, v, 0));
+        }
+        for j in 2..pts.len() as u32 {
+            mesh.add_triangle(first, first + j - 1, first + j);
+        }
+    }
+    painter.add(mesh);
 }
 
 const RINGS: [f32; 4] = [0.3, 0.6, 0.85, 1.0];
@@ -329,5 +388,28 @@ mod toward_tests {
         }
         assert_eq!(c, to);
         assert_eq!(toward(to, to, 0.049), to);
+    }
+}
+
+#[cfg(test)]
+mod sheen_tests {
+    use super::*;
+
+    #[test]
+    fn a_band_of_the_card() {
+        let sq = [vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)];
+        let b = band(&sq, &|p| p.x, 0.25, 0.5);
+        assert_eq!(b.len(), 4);
+        assert!(b.iter().all(|p| p.x >= 0.25 && p.x <= 0.5));
+        assert!(band(&sq, &|p| p.x, 2.0, 3.0).is_empty());
+    }
+
+    #[test]
+    fn leans_away() {
+        let mut p = Pose::flat(Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)), 0.0);
+        p.lean = vec2(0.3, 0.0);
+        let side = |x: f32| p.project(vec2(x, 50.0)).y - p.project(vec2(x, -50.0)).y;
+        // The right side is further: shorter.
+        assert!(side(50.0) < 99.0 && side(-50.0) > 101.0);
     }
 }

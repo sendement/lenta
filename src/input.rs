@@ -61,6 +61,8 @@ pub enum PadKind {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Input {
+    /// The right stick, each way -1…1, down is positive. Only for looks.
+    Lean(f32, f32),
     Press(Action),
     Release(#[allow(dead_code)] Action),
     /// The gamepad in control changed; used for button glyphs.
@@ -78,6 +80,13 @@ const STICK_OFF: f32 = 0.35;
 /// below the other. Works whether gilrs gives them -1..1 or 0..1.
 const TRIGGER_ON: f32 = 0.5;
 const TRIGGER_OFF: f32 = 0.2;
+/// Lenta is in front. The right stick is all over the place in a game, and
+/// each word of it would wake Lenta to draw.
+pub static IN_FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The right stick this far from its middle leans the card.
+const LEAN_ON: f32 = 0.18;
+
 /// How long another gamepad must be idle before a different one may take
 /// over. Avoids double input when Steam exposes a virtual pad on top of the
 /// real one.
@@ -102,6 +111,9 @@ struct PadThread {
     wake: Box<dyn Fn() + Send>,
     held: Vec<Held>,
     left: Stick,
+    /// The right one as it is, and as it was told.
+    right: (f32, f32),
+    leaned: (f32, f32),
     /// Lower triggers that come as axes, held or not (left, right).
     triggers: [bool; 2],
     owner: Option<(GamepadId, Instant)>,
@@ -130,6 +142,8 @@ pub fn spawn_gamepad(tx: Sender<Input>, wake: impl Fn() + Send + 'static) {
                 wake: Box::new(wake),
                 held: Vec::new(),
                 left: Stick::default(),
+                right: (0.0, 0.0),
+                leaned: (0.0, 0.0),
                 triggers: [false; 2],
                 owner: None,
                 stick_from: String::new(),
@@ -337,6 +351,7 @@ impl PadThread {
                     for a in held {
                         self.release(a);
                     }
+                    self.lean(0.0, 0.0);
                     self.owner = None;
                 }
                 return;
@@ -387,7 +402,9 @@ impl PadThread {
                 }
             }
             EventType::AxisChanged(axis, v, _) => match axis {
-                // The right stick is deliberately unbound.
+                // The right stick does nothing but lean the chosen card.
+                Axis::RightStickX => self.lean(v, self.right.1),
+                Axis::RightStickY => self.lean(self.right.0, -v),
                 Axis::LeftStickX => {
                     self.left.x = v;
                     self.update_stick();
@@ -399,6 +416,17 @@ impl PadThread {
                 _ => {}
             },
             _ => {}
+        }
+    }
+
+    fn lean(&mut self, x: f32, y: f32) {
+        self.right = (x, y);
+        // Not for a stick's noise, nor for each hair of its way.
+        let near = |v: f32| (v * 16.0).round() / 16.0;
+        let to = if x.hypot(y) < LEAN_ON { (0.0, 0.0) } else { (near(x), near(y)) };
+        if to != self.leaned && IN_FRONT.load(std::sync::atomic::Ordering::Relaxed) {
+            self.leaned = to;
+            self.send(Input::Lean(to.0, to.1));
         }
     }
 

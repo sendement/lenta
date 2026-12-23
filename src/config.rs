@@ -56,6 +56,18 @@ pub enum BgMove {
     Faster,
 }
 
+/// What hangs in the air before the game's art.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mood {
+    Off,
+    /// By the art's colours; none while a holiday has its own.
+    Auto,
+    Embers,
+    Dust,
+    Fog,
+    Fireflies,
+}
+
 /// The moving background of a game's grade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GradeStyle {
@@ -133,6 +145,11 @@ pub struct Config {
     pub bg_move: BgMove,
     /// The art lags behind the ribbon, cards fly to their pages.
     pub depth: bool,
+    pub mood: Mood,
+    /// The chosen card shines and leans after the right stick, the mouse.
+    pub card_life: bool,
+    /// Minutes left alone before the games' art fills the screen (0: never).
+    pub saver: u32,
     /// A screen of its own while a game starts.
     pub splash: bool,
     pub speed: f32,
@@ -250,6 +267,9 @@ impl Default for Config {
             bg_move: BgMove::Slow,
             depth: true,
             splash: true,
+            mood: Mood::Auto,
+            card_life: true,
+            saver: 5,
             speed: 1.0,
             steam: true,
             heroic: true,

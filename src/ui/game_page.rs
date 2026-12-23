@@ -446,6 +446,7 @@ impl App {
             90.0,
             110,
         );
+        self.draw_near_air(ui);
         let p = ui.painter_at(rect);
         let pad = 56.0;
         let age = self

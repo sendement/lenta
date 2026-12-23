@@ -7,7 +7,7 @@ use egui::{Align2, Color32, FontId, Id, LayerId, Order, Rect, Sense, Ui, Vec2, l
 use super::card::{self, Pose};
 use super::widgets;
 use crate::app::{App, Page};
-use crate::config::{Orientation, Shape};
+use crate::config::{Mood, Orientation, Shape};
 use crate::game::Game;
 use crate::i18n::tr;
 use crate::images::Kind;
@@ -16,6 +16,8 @@ use crate::input::Action;
 /// Seconds the launch screen stays at most: a game that never takes the
 /// focus isn't to hold Lenta for ever.
 const LONGEST: f32 = 60.0;
+/// Seconds from one light over the chosen card to the next.
+const SHINE: f32 = 7.0;
 /// Seconds it takes to come, and to go.
 const COME: f32 = 0.6;
 const GO: f32 = 0.35;
@@ -52,6 +54,14 @@ pub struct Stage {
     card: Option<(String, Pose)>,
     cover: Option<(String, Pose)>,
     flight: Option<Flight>,
+    /// The right stick; the mouse on the chosen card; the card's lean by them.
+    pub(crate) stick: Vec2,
+    point: Option<Vec2>,
+    lean: Vec2,
+    /// The chosen card, and when (by the looks' clock) it was.
+    chosen: (Option<String>, f64),
+    /// What hangs in the air: what, its colour, how much of it is there.
+    mood: Option<(Mood, Color32, f32)>,
     splash: Option<Splash>,
 }
 
@@ -66,6 +76,7 @@ fn between(a: &Pose, b: &Pose, e: f32) -> Pose {
         size: a.size + (b.size - a.size) * e,
         angle: lerp(a.angle..=b.angle, e),
         axis: a.axis,
+        lean: a.lean + (b.lean - a.lean) * e,
         radius: lerp(a.radius..=b.radius, e),
     }
 }
@@ -79,7 +90,21 @@ impl App {
         let chosen = self.games.get(self.home.sel).map(|g| g.key.clone());
         let on = self.cfg.depth;
         let home = self.page == Page::Home;
+        let quicker = self.ease(8.0);
+        let life = self.cfg.card_life && focused;
         let s = &mut self.stage;
+        if s.chosen.0 != chosen {
+            s.chosen = (chosen.clone(), self.calm.time);
+        }
+        let to = match s.point.take() {
+            _ if !life => Vec2::ZERO,
+            _ if s.stick != Vec2::ZERO => s.stick,
+            p => p.unwrap_or_default(),
+        };
+        s.lean += (to - s.lean) * quicker;
+        if (to - s.lean).length() < 0.004 {
+            s.lean = to;
+        }
         let follow = |x: &mut f32, to: f32, k: f32| {
             *x += (to - *x) * k;
             if !on || (to - *x).abs() < 0.002 {
@@ -134,7 +159,9 @@ impl App {
     /// Anything of it still on the move?
     pub(crate) fn stage_moving(&self) -> bool {
         let s = &self.stage;
-        s.flight.is_some() || s.splash.is_some() || s.art != self.home.pos || s.words != self.home.sel as f32
+        // Leaned and held it stands still; on its way it does not.
+        let to = if s.stick != Vec2::ZERO { s.stick } else { s.point.unwrap_or_default() };
+        s.flight.is_some() || (self.cfg.card_life && s.lean != to) || s.splash.is_some() || s.art != self.home.pos || s.words != self.home.sel as f32
     }
 
     /// How far the art behind lags, in screens.
@@ -161,6 +188,87 @@ impl App {
             Orientation::Vertical => vec2(0.0, way),
         };
         (v, (1.0 - d.abs()).clamp(0.0, 1.0))
+    }
+
+    /// How the chosen card stands and shines now.
+    pub(crate) fn card_life(&self) -> super::ribbon::Life {
+        if !self.cfg.card_life {
+            return Default::default();
+        }
+        let s = &self.stage;
+        // A light runs over it soon after it is chosen, and now and then.
+        let t = (self.calm.time - s.chosen.1 - 0.7) as f32;
+        let run = if t < 0.0 { -1.0 } else { t.rem_euclid(SHINE) / 1.1 };
+        super::ribbon::Life {
+            lean: s.lean * 0.24,
+            sheen: [
+                (run * 1.6 - 0.3, 0.17, 0.28 * self.calm.awake()),
+                (0.5 + s.lean.x * 0.45 + s.lean.y * 0.2, 0.42, 0.20 * s.lean.length().min(1.0)),
+            ],
+        }
+    }
+
+    /// The light is on its way over the card: worth more frames.
+    pub(crate) fn shining(&self) -> bool {
+        let t = (self.calm.time - self.stage.chosen.1 - 0.7) as f32;
+        self.cfg.card_life && self.home_scene() && t >= 0.0 && t.rem_euclid(SHINE) < 1.2
+    }
+
+    /// The mouse on the chosen card: it leans after it, while it moves and
+    /// a little longer.
+    pub(crate) fn point_card(&mut self, ui: &Ui, at: &Pose) {
+        let (hover, still) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.time_since_last_movement()));
+        let r = Rect::from_center_size(at.center, at.size);
+        self.stage.point = hover
+            .filter(|p| r.contains(*p) && still < 4.0 && !self.home.dragging && !self.modal_open())
+            .map(|p| (p - r.center()) / (r.size() / 2.0));
+    }
+
+    /// What hangs in the air before the art of this colour (`None`: there
+    /// is no art), fading from one into the other.
+    pub(crate) fn draw_mood(&mut self, p: &egui::Painter, full: Rect, color: Option<Color32>) {
+        let holiday = self.cfg.festive_fx > 0 && super::festive::active(&self.cfg).is_some();
+        let want = color.and_then(|c| match self.cfg.mood {
+            Mood::Off => None,
+            Mood::Auto if holiday => None,
+            Mood::Auto => Some((super::mood::of(c), c)),
+            m => Some((m, c)),
+        });
+        let k = self.ease(2.5);
+        let s = &mut self.stage;
+        let same = want.map(|w| w.0) == s.mood.map(|m| m.0);
+        match (&mut s.mood, want) {
+            (Some(m), Some((_, c))) if same => {
+                m.1 = card::toward(m.1, c, k);
+                m.2 += (1.0 - m.2) * k;
+            }
+            (Some(m), _) => {
+                m.2 -= (m.2 + 0.05) * k * 2.0;
+                if m.2 <= 0.02 {
+                    s.mood = None;
+                }
+            }
+            (None, Some((m, c))) => s.mood = Some((m, c, 0.0)),
+            (None, None) => {}
+        }
+        self.draw_air(p, full, false);
+    }
+
+    /// What of it is nearest: over the shade under the words, below them.
+    pub(crate) fn draw_near_air(&self, ui: &Ui) {
+        let full = ui.ctx().content_rect();
+        self.draw_air(&ui.painter().with_clip_rect(full), full, true);
+    }
+
+    fn draw_air(&self, p: &egui::Painter, full: Rect, front: bool) {
+        if let Some((m, c, a)) = self.stage.mood {
+            let push = self.art_push() * if front { 2.2 } else { 1.5 };
+            super::mood::draw(p, full, m, c, self.calm.time, a, push, front);
+        }
+    }
+
+    pub(crate) fn mood_up(&self) -> bool {
+        self.stage.mood.is_some()
     }
 
     /// The chosen card is in the air on its way home.

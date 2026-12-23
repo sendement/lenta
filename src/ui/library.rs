@@ -1287,6 +1287,7 @@ impl App {
                 size: size * scale,
                 angle,
                 axis: Axis::Upright,
+                lean: egui::Vec2::ZERO,
                 radius: 8.0,
             };
             let (fill, has_art) = ribbon::fill_for(&mut self.images, g, Shape::Portrait, pose.size);

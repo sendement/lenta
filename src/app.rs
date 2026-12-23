@@ -298,7 +298,8 @@ pub struct App {
     nav: NavMark,
     /// The last input of any kind (the watcher stays quiet otherwise: a
     /// rescan moving the choice makes no sound).
-    last_input: Instant,
+    pub(crate) last_input: Instant,
+    pub saver: Option<crate::ui::saver::Saver>,
 }
 
 impl App {
@@ -443,6 +444,7 @@ impl App {
             was_focused: true,
             nav: NavMark::default(),
             last_input: Instant::now(),
+            saver: None,
         };
         app.rescan();
         app
@@ -1149,6 +1151,10 @@ impl App {
     pub(crate) fn handle(&mut self, a: Action) {
         use crate::sfx::Sound;
         crate::touch::stop(&self.ctx);
+        if self.saver_up() {
+            self.saver_away();
+            return;
+        }
         if self.splash_up() {
             self.splash_input(a);
             return;
@@ -1699,12 +1705,25 @@ impl eframe::App for App {
         // The pad is read globally; never act on it while another window
         // (a game) has focus.
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+        crate::input::IN_FRONT.store(focused, std::sync::atomic::Ordering::Relaxed);
+        if !focused {
+            self.stage.stick = egui::Vec2::ZERO;
+        }
         let inputs: Vec<Input> = self.pad_rx.try_iter().collect();
         for i in inputs {
             match i {
                 Input::Pad(k) => {
                     self.pad_kind = k;
                     self.glyphs = Glyphs::Pad(k);
+                }
+                Input::Lean(x, y) if focused => {
+                    self.stage.stick = egui::vec2(x, y);
+                    if (x, y) != (0.0, 0.0) {
+                        self.last_input = Instant::now();
+                        if self.saver_up() {
+                            self.saver_away();
+                        }
+                    }
                 }
                 Input::Press(a) if focused => {
                     self.last_input = Instant::now();
@@ -1739,6 +1758,7 @@ impl eframe::App for App {
         let idle = self.cfg.rest.then(|| self.last_input.elapsed());
         self.calm.tick(self.dt, idle);
         self.stage_tick(focused);
+        self.saver_tick(focused, self.last_input.elapsed());
         // Back from a game: play time and achievements may have changed.
         if focused && !self.was_focused && self.last_scan.elapsed() > Duration::from_secs(30) {
             self.rescan();
@@ -1818,6 +1838,10 @@ impl eframe::App for App {
                         crate::ui::festive::draw(ui.painter(), full, h, fx_time, fx, l, None);
                     }
                 };
+                if self.saver_covers() {
+                    self.draw_saver(ui, full);
+                    return;
+                }
                 self.draw_background(ui, full);
                 let hints_h = 52.0;
                 if self.game.is_some() {
@@ -1922,6 +1946,7 @@ impl eframe::App for App {
                 }
                 self.draw_splash(ui, full);
                 self.draw_toast(ui, full);
+                self.draw_saver(ui, full);
             });
         self.mods_tick();
         self.running_tick();
@@ -1938,8 +1963,11 @@ impl eframe::App for App {
         if focused && !calm && self.game.is_none() && self.events_moving() {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
-        if focused && !calm && !self.bgs.is_empty() && self.bg_time().is_some() {
-            // The art behind drifts.
+        if focused && !calm && self.shining() {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+        if focused && !calm && (self.mood_up() || !self.bgs.is_empty() && self.bg_time().is_some()) {
+            // The art behind drifts, what is in the air before it too.
             ctx.request_repaint_after(Duration::from_millis(33));
         }
         if self.animating() {

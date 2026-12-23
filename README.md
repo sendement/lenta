@@ -12,11 +12,16 @@ A gamepad-first game launcher for Linux, written in Rust with egui.
   slowly drifts there (slower, faster or not at all: Settings → Background).
   Turning the ribbon has depth (the art lags behind the cards), the chosen
   card flies to its place on the game's page and back, and a game starts
-  behind its own art and logo until its window is up (B hides that). Each
-  can be turned off.
+  behind its own art and logo until its window is up (B hides that). Embers,
+  dust, fog or fireflies hang in the air, by the art's colours or as chosen.
+  A light runs over the chosen card, and it leans after the right stick or
+  the mouse. Each can be turned off.
   What moves only for its looks (the art, the glow, snow, a rare achievement's shine)
   comes to rest after 20 seconds untouched, and at once while the system
   saves power; nothing is drawn then.
+- **Screensaver** — left alone for five minutes (2, 10, 20 or never) Lenta
+  shows the games' art and screenshots in turn over the whole screen, with the
+  clock. Not on a battery, nor while a game runs.
 - **Holiday decorations** — around New Year, Valentine's Day, Women's Day
   (8 March), Cosmonautics Day, Easter (both dates) and Halloween the launcher
   dresses up on its own: a garland, bunting or a cobweb along the top, a scene

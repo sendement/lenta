@@ -55,6 +55,11 @@ impl Calm {
         self.time += dt as f64 * p * p * (3.0 - 2.0 * p);
     }
 
+    /// How awake it is: 0 at rest. What must not freeze half way fades by it.
+    pub fn awake(&self) -> f32 {
+        self.pace
+    }
+
     /// Is there anything to draw again for?
     pub fn moving(&self) -> bool {
         self.pace > 0.0

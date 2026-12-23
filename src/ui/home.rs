@@ -188,6 +188,11 @@ impl App {
                 c2.gamma_multiply(0.12),
             );
         }
+        let color = target
+            .as_ref()
+            .and_then(|(a, k)| self.images.get(a, *k))
+            .map(|t| t.color);
+        self.draw_mood(&p, full, color);
         if let Some(h) = super::festive::active(&self.cfg) {
             use super::festive::{Layer, draw};
             let t = self.calm.time;
@@ -355,6 +360,7 @@ impl App {
             pulse,
             trophies: self.cfg.trophy_badges.then(|| self.store.trophies()),
             hide: self.card_away(),
+            life: self.card_life(),
         };
         let games: Vec<&Game> = self.games.iter().collect();
         let out = ribbon::draw(
@@ -431,6 +437,7 @@ impl App {
             if self.card_away() {
                 self.draw_flight(ui, &over, &g, &at);
             }
+            self.point_card(ui, &at);
             self.note_card(g.key, at);
         }
     }
@@ -498,6 +505,7 @@ impl App {
             ),
         );
         Self::text_bed(&ui.painter().with_clip_rect(ui.ctx().content_rect()), bed, 70.0, 130);
+        self.draw_near_air(ui);
         // Another game's come in after its card, the logo the last.
         let (push, there) = self.words_push();
         let mut p = ui.painter_at(rect.expand(90.0));

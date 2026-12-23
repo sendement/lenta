@@ -124,6 +124,15 @@ pub struct Out {
     pub selected: Option<Pose>,
 }
 
+/// How the chosen card stands and shines.
+#[derive(Clone, Copy, Default)]
+pub struct Life {
+    /// As [`Pose::lean`].
+    pub lean: Vec2,
+    /// Two lights on it: where, how wide to each side, how strong.
+    pub sheen: [(f32, f32, f32); 2],
+}
+
 pub struct Look<'a> {
     pub accent: (Color32, Color32),
     /// 0…1, for the glow's breathing.
@@ -132,6 +141,7 @@ pub struct Look<'a> {
     pub trophies: Option<&'a std::collections::HashMap<String, crate::trophy::Tally>>,
     /// The selected card is elsewhere (flying in): its place left empty.
     pub hide: bool,
+    pub life: Life,
 }
 
 /// Does it go round? With few games the same ones would be on both sides.
@@ -269,6 +279,7 @@ pub fn draw(
             } else {
                 Axis::Level
             },
+            lean: if i == sel { look.life.lean * (1.0 - a) } else { Vec2::ZERO },
             radius: cfg.rounding * fit * scale,
         };
         // Cards before the first spot fade out.
@@ -305,6 +316,11 @@ pub fn draw(
             );
         }
         card::draw(&painter, &pose, &fill, tint, None);
+        if i == sel {
+            for (at, wide, much) in look.life.sheen {
+                card::sheen(&painter, &pose, at, wide, much * (1.0 - a * 2.0).max(0.0));
+            }
+        }
         let bounds = pose.bounds();
         if !has_art {
             title_on(&painter, images, g, bounds, alpha * light);
