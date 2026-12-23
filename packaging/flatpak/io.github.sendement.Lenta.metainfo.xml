@@ -41,6 +41,19 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.14.0" date="2026-12-23">
+      <description>
+        <ul>
+          <li>Hub: a folder shared by your devices for play time, achievements, saves, Protons, libraries, prefixes and whole games</li>
+          <li>Save manager: copies by the clock, going back to any of them</li>
+          <li>Moving games to another drive; games of Lutris and Hydra made Lenta's own</li>
+          <li>Drifting art with its speed on a slider, depth, flying cards, a launch screen, a living card, particles and a screensaver; the ribbon goes round</li>
+          <li>An introduction at the first start, settings in tabs with an explanation for each, a shorter game menu</li>
+          <li>Covers, descriptions and achievements are kept on disk and shown without a network</li>
+          <li>Flatpak: games that run are noticed before their files are moved</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.13.0" date="2026-12-20">
       <description>
         <ul>
