@@ -15,12 +15,14 @@ use crate::input::Action;
 
 /// Seconds the launch screen stays at most: a game that never takes the
 /// focus isn't to hold Lenta for ever.
-const LONGEST: f32 = 60.0;
+const LONGEST: f32 = 90.0;
 /// Seconds from one light over the chosen card to the next.
 const SHINE: f32 = 7.0;
 /// Seconds it takes to come, and to go.
 const COME: f32 = 0.6;
 const GO: f32 = 0.35;
+/// A Steam game runs so long before its window is surely there.
+const STEAMS: f32 = 6.0;
 
 /// A game's card on its way.
 #[derive(Clone)]
@@ -132,20 +134,25 @@ impl App {
                 s.flight = None;
             }
         }
+        let runs = s.splash.as_ref().is_some_and(|x| self.running.lock().is_ok_and(|r| r.running.contains(&x.key)));
         let Some(x) = &mut s.splash else { return };
         x.t += self.dt;
-        x.lost = if focused { 0.0 } else { x.lost + self.dt };
+        // Steam started for its game shows a window of its own first: only
+        // while the game runs may what is in front be the game.
+        let steams = x.key.starts_with("steam");
+        let away = !focused && (!steams || runs);
+        x.lost = if away { x.lost + self.dt } else { 0.0 };
         if let Some(o) = &mut x.out {
             *o += self.dt;
         }
         // The game is in front by now: nobody sees it go.
-        let covered = x.lost > 0.25 && x.t > COME;
+        let covered = x.lost > if steams { STEAMS } else { 0.25 } && x.t > COME;
         let gone = x.out.is_some_and(|o| o >= GO);
         let starts = self.launching.as_ref().is_some_and(|l| l.0 == x.key);
-        let key = x.key.clone();
+        let (key, t) = (x.key.clone(), x.t);
         if covered || gone {
             self.stage.splash = None;
-        } else if x.t > LONGEST || (!starts && !self.is_running(&key)) {
+        } else if t > LONGEST || (!starts && !self.is_running(&key)) {
             self.splash_away();
         }
     }

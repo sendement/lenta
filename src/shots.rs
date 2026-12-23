@@ -3547,6 +3547,30 @@ fn stage() {
     assert!(!h.state().splash_up());
     settle(&mut h, 20);
     assert!(h.state().launching.is_some(), "it goes on starting");
+    // Something else in front is a game's window, but for Steam's games: that
+    // may be Steam itself, till the game has run for a while.
+    let k = h.state().games[key].key.clone();
+    let away = |h: &mut Harness<'static, App>, n: usize| (0..n).for_each(|_| h.state_mut().stage_tick(false));
+    let steams = h.state().games.iter().find(|g| g.key.starts_with("steam:")).map(|g| g.key.clone());
+    let steams = steams.expect("a Steam game");
+    for (k, running, stays) in [(&steams, false, true), (&steams, true, true)] {
+        h.state_mut().launched(k.clone(), String::new());
+        settle(&mut h, 30);
+        if running {
+            h.state().running.lock().unwrap().running.insert(k.clone());
+        }
+        away(&mut h, 40);
+        assert_eq!(h.state().splash_up(), stays, "{k} {running}");
+    }
+    away(&mut h, 1200);
+    assert!(!h.state().splash_up(), "the game is there");
+    h.state().running.lock().unwrap().running.clear();
+    if !k.starts_with("steam") {
+        h.state_mut().launched(k, String::new());
+        settle(&mut h, 30);
+        away(&mut h, 40);
+        assert!(!h.state().splash_up());
+    }
     // It ran and is over: the screen goes by itself.
     h.state_mut().launching = None;
     let k = h.state().games[key].key.clone();
