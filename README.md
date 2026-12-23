@@ -22,6 +22,10 @@ A gamepad-first game launcher for Linux, written in Rust with egui.
 - **Screensaver** — left alone for five minutes (2, 10, 20 or never) Lenta
   shows the games' art and screenshots in turn over the whole screen, with the
   clock. Not on a battery, nor while a game runs.
+- **First start** — a short introduction: what was found, the buttons, how the
+  ribbon should look, what else there is. Settings → General shows it again.
+- **Settings** — in tabs (General, Look, Background, Sound, Games,
+  Achievements, Saves and hub), each setting explained beside the list.
 - **Holiday decorations** — around New Year, Valentine's Day, Women's Day
   (8 March), Cosmonautics Day, Easter (both dates) and Halloween the launcher
   dresses up on its own: a garland, bunting or a cobweb along the top, a scene
@@ -147,7 +151,7 @@ files that takes: winetricks' downloads, the Protons in use (packed, about
 0.5 GB each; can be turned off in Settings) and umu's runtime. Adding the same
 game on another device, Lenta offers to set it up the same way, without a
 network if all of it is in the hub. A prefix can also be put there whole, from
-the game's settings, and unpacked from Settings → Prefixes.
+the game's settings, and unpacked from Settings → Games → Prefixes.
 
 **Whole games** can be copied or moved to the hub and from it (own programs:
 the game's menu, the Own tab's *From the hub*). A game goes as a plain folder,
@@ -188,7 +192,7 @@ only sessions, news or updates.
   rewrites `config.vdf` when it quits, so a change made while it runs waits
   until it closes, or until "Restart Steam to apply". The old file is kept
   as `config.vdf.lenta-backup`.
-- **Sign in** (Settings → Steam account) by scanning a QR code with the
+- **Sign in** (Settings → Games) by scanning a QR code with the
   Steam app, the same sign-in the client uses. Only the refresh token is
   kept, in `~/.local/share/lenta/steam.json` (mode 0600). With it the
   library also lists owned games that aren't installed (Play installs
@@ -220,7 +224,7 @@ pasted back (Ctrl+V, or Paste, which reads the clipboard with `wl-paste`,
 
 Y (right click) on a game: **Move to another library…** and
 **Uninstall…**; Play on a Steam game that isn't installed asks which
-library first. Settings → **Steam libraries** lists them with their free
+library first. Settings → Games → **Steam libraries** lists them with their free
 space: A on one moves all its games elsewhere, A on a drive without one
 makes a library there (`<drive>/SteamLibrary`).
 
@@ -247,7 +251,7 @@ makes a library there (`<drive>/SteamLibrary`).
 
 ### Shader cache
 
-A game's menu → **Shader cache** sets how much the graphics driver keeps of
+A game's menu → More… → **Shader cache** sets how much the graphics driver keeps of
 compiled shaders (4–50 GB; NVIDIA's own limit is 1 GB, which big games
 outgrow and stutter again): `__GL_SHADER_DISK_CACHE_SIZE` for NVIDIA,
 `MESA_SHADER_CACHE_MAX_SIZE` for Mesa. Steam games get it through the launch
@@ -260,7 +264,7 @@ The Library's **Own** tab holds Windows programs and games of your own,
 each in a Wine prefix made here (`~/Games/Lenta/Prefixes` by default,
 `prefix_root` in the settings file). **Add** picks a file — in Lenta's own
 browser (places, folders, only `.exe`/`.msi`/`.bat` unless Y shows all) or
-the system's window (Settings → Choose files in the system's window) —
+the system's window (Settings → Games → Choose files in the system's window) —
 and asks what it is, the likelier first by its name:
 
 - **an installer**: run in a prefix (a new one, named, or one made
@@ -347,7 +351,7 @@ are picked up too.
 
 ### Theme music
 
-With "Theme music on a game's page" on (Settings → General), a game's page
+With "Theme music on a game's page" on (Settings → Sound), a game's page
 plays its theme on a loop, fading in and out; it stops when the page
 closes or a game takes the focus. The idea comes from
 [NonSteamLaunchers](https://github.com/moraroy/NonSteamLaunchers-On-Steam-Deck):

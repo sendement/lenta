@@ -272,7 +272,8 @@ fn shots() {
             assert!(h.state().sgdb.ask.is_none() && h.state().sgdb.job.is_none());
             // Settings at the SteamGridDB row.
             h.state_mut().go(Page::Settings);
-            for _ in 0..60 {
+            h.state_mut().settings_tab(crate::ui::settings::GAMES as i32);
+            for _ in 0..9 {
                 h.state_mut().handle(Action::Down);
             }
             snap(&mut h, &dir, "settings-sgdb");
@@ -2230,7 +2231,8 @@ fn scale_and_keyboard() {
         h.state_mut().page = crate::app::Page::Home;
         snap(&mut h, &dir, &format!("scale-{pct}-home"));
         h.state_mut().page = crate::app::Page::Settings;
-        h.state_mut().set.sel = 25;
+        h.state_mut().settings_tab(crate::ui::settings::LOOK as i32);
+        h.state_mut().set.sel = 18;
         h.state_mut().set.follow = true;
         snap(&mut h, &dir, &format!("scale-{pct}-settings"));
     }
@@ -2379,7 +2381,7 @@ fn finger() {
     // Settings: scrolled over switches without flipping any; a slider only
     // sideways.
     h.state_mut().go(Page::Settings);
-    h.state_mut().set.scroll = 0.0;
+    h.state_mut().settings_tab(crate::ui::settings::LOOK as i32);
     steps(&mut h, 20);
     let before = h.state().cfg.clone();
     for x in [300.0, 500.0, 600.0] {
@@ -2393,7 +2395,7 @@ fn finger() {
     h.state_mut().set.scroll = 0.0;
     steps(&mut h, 5);
     // The Size slider's row, under two headings.
-    let y = 76.0 + 50.0 + 5.0 * 54.0 + 50.0 + 2.0 * 54.0 + 24.0;
+    let y = 112.0 + 50.0 + 5.0 * 54.0 + 50.0 + 2.0 * 54.0 + 24.0;
     swipe(&mut h, pos2(520.0, y), pos2(600.0, y));
     steps(&mut h, 3);
     assert!(h.state().cfg.card_size != before.card_size, "slider still");
@@ -2617,12 +2619,10 @@ fn hub_meets() {
     // Two hours on the other device are this game's here.
     assert_eq!(h.state().game_by_key(&g.key).unwrap().playtime_min, Some(120));
     h.state_mut().go(Page::Settings);
-    for _ in 0..200 {
+    // The last tab is one back from the first.
+    h.state_mut().handle(Action::LeftTrigger);
+    for _ in 0..2 {
         h.state_mut().handle(Action::Down);
-    }
-    settle(&mut h, 20);
-    for _ in 0..14 {
-        h.state_mut().handle(Action::Up);
     }
     snap(&mut h, &dir, "hub-settings");
     h.state_mut().hub_menu();
@@ -3679,4 +3679,106 @@ fn living() {
     assert!(h.state().game.is_none() && !h.state().saver_up());
     settle(&mut h, 15);
     assert!(h.state().saver.is_none());
+}
+
+/// What someone new meets: the introduction, Home without games, the
+/// settings' tabs, a game's menu and its "More…".
+#[test]
+#[ignore]
+fn newcomer() {
+    use crate::config::Festive;
+    use crate::ui::menu::MenuFor;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness_at([1280.0, 800.0], 0.1);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert!(h.state().welcome.is_none(), "never by itself in a test");
+    h.state_mut().cfg.festive = Festive::NewYear;
+    h.state_mut().welcome_open();
+    for i in 0..4 {
+        snap(&mut h, &dir, &format!("w{i}"));
+        assert_eq!(h.state().welcome.as_ref().unwrap().step, i);
+        if i == 2 {
+            // A look chosen there is the ribbon's at once.
+            let was = h.state().cfg.shape;
+            h.state_mut().handle(Action::Right);
+            h.state_mut().handle(Action::Right);
+            assert!(h.state().cfg.shape != was);
+            snap(&mut h, &dir, "w2-wide");
+            h.state_mut().handle(Action::Left);
+            h.state_mut().handle(Action::Left);
+            assert!(h.state().cfg.shape == was);
+        }
+        if i == 0 {
+            // The mouse's "Next".
+            let at = egui::pos2(1110.0, 700.0);
+            h.input_mut().events.push(egui::Event::PointerMoved(at));
+            h.step();
+            for pressed in [true, false] {
+                h.input_mut().events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                });
+                h.step();
+            }
+            continue;
+        }
+        h.state_mut().handle(Action::Accept);
+    }
+    assert!(h.state().welcome.is_none() && h.state().page == Page::Home && h.state().game.is_none());
+    h.state_mut().go(Page::Settings);
+    for i in 0..7 {
+        assert_eq!(h.state().set.tab, i);
+        snap(&mut h, &dir, &format!("s{i}"));
+        h.state_mut().handle(Action::RightTrigger);
+    }
+    assert_eq!(h.state().set.tab, 0, "round to the first");
+    for (p, n) in [(Page::Library, "library"), (Page::Events, "events"), (Page::About, "about")] {
+        h.state_mut().go(p);
+        snap(&mut h, &dir, n);
+    }
+    h.state_mut().go(Page::Home);
+    if let Some(k) = h.state().games.iter().map(|g| g.key.clone()).find(|k| k.starts_with("own:")) {
+        h.state_mut().open_menu(MenuFor::Game(k.clone()), None);
+        snap(&mut h, &dir, "menu");
+        for _ in 0..20 {
+            if h.state().menu.as_ref().is_some_and(|m| m.what == MenuFor::More(k.clone())) {
+                break;
+            }
+            // Down to "More…": only it leads there, so look for it.
+            if h.state_mut().menu_at_more() {
+                h.state_mut().handle(Action::Accept);
+            } else {
+                h.state_mut().handle(Action::Down);
+            }
+        }
+        snap(&mut h, &dir, "menu-more");
+        assert!(h.state().menu.as_ref().unwrap().what == MenuFor::More(k.clone()));
+        h.state_mut().handle(Action::Back);
+        assert!(h.state().menu.as_ref().unwrap().what == MenuFor::Game(k));
+        h.state_mut().handle(Action::Back);
+        assert!(h.state().menu.is_none());
+    }
+    // No games at all: a way on, not a dead end.
+    h.state_mut().games.clear();
+    h.state_mut().home.sel = 0;
+    snap(&mut h, &dir, "empty");
+    for a in [Action::Select, Action::Actions] {
+        h.state_mut().handle(a);
+    }
+    assert!(h.state().menu.is_none());
+    h.state_mut().handle(Action::Accept);
+    assert!(h.state().modals.files.is_some(), "Add opens the files");
+    h.state_mut().modals.files = None;
+    h.state_mut().handle(Action::Right);
+    h.state_mut().handle(Action::Right);
+    h.state_mut().handle(Action::Accept);
+    assert!(h.state().page == Page::Settings && h.state().set.tab == crate::ui::settings::GAMES);
 }

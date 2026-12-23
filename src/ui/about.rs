@@ -68,14 +68,6 @@ impl App {
             FontId::proportional(17.0),
             Color32::from_gray(200),
         );
-        y += 30.0;
-        p.text(
-            pos2(rect.left(), y),
-            Align2::LEFT_TOP,
-            tr("backlog"),
-            FontId::proportional(17.0),
-            Color32::from_gray(160),
-        );
         y += 50.0;
         p.text(
             pos2(rect.left(), y),
@@ -89,10 +81,12 @@ impl App {
             "ctl_move",
             "ctl_accept",
             "ctl_play",
+            "ctl_menu",
             "ctl_back",
             "ctl_pages",
             "ctl_trig",
             "ctl_side",
+            "ctl_set",
             "ctl_full",
         ] {
             p.text(

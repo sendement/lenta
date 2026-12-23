@@ -317,6 +317,11 @@ fn path() -> Option<std::path::PathBuf> {
 }
 
 impl Config {
+    /// Nothing was ever set or kept here.
+    pub fn first_start() -> bool {
+        path().is_some_and(|p| !p.exists())
+    }
+
     pub fn load() -> Self {
         path()
             .and_then(|p| std::fs::read_to_string(p).ok())

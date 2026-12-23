@@ -199,8 +199,29 @@ impl App {
             draw(&p, full, h, t, self.cfg.festive_fx, Layer::Back, None);
             // Home puts its scene over the ribbon itself; a game's page is
             // all text and keeps only the rest.
-            if !self.home_scene() && self.game.is_none() {
-                draw(&p, full, h, t, self.cfg.festive_fx, Layer::Scene, None);
+            if !self.home_scene() {
+                if self.game.is_none() {
+                    draw(&p, full, h, t, self.cfg.festive_fx, Layer::Scene, None);
+                }
+                // Under the page and dimmed: words go over it.
+                draw(&p, full, h, t, self.cfg.festive_fx, Layer::Top, None);
+                let dark = Color32::from_black_alpha;
+                let y = full.top() + 60.0;
+                p.rect_filled(Rect::from_min_max(full.min, pos2(full.right(), y)), 0.0, dark(120));
+                widgets::vgradient(
+                    &p,
+                    Rect::from_min_max(pos2(full.left(), y), pos2(full.right(), y + 70.0)),
+                    dark(120),
+                    dark(0),
+                );
+                let y = full.top() + full.height() * 0.6;
+                widgets::vgradient(
+                    &p,
+                    Rect::from_min_max(pos2(full.left(), y), full.max),
+                    dark(0),
+                    dark(200),
+                );
+                draw(&p, full, h, t, self.cfg.festive_fx, Layer::Fly, None);
             }
         }
     }
@@ -244,6 +265,7 @@ impl App {
     pub fn home_input(&mut self, a: Action) -> bool {
         let n = self.games.len();
         if n == 0 {
+            self.empty_input(a);
             return a == Action::Back;
         }
         let horizontal = self.cfg.orientation == Orientation::Horizontal;
@@ -308,20 +330,9 @@ impl App {
         let over = ui.painter().with_clip_rect(ui.ctx().content_rect());
         let solid = ui.opacity();
         ui.multiply_opacity(self.arrived());
-        let p = ui.painter_at(rect);
         if self.games.is_empty() {
-            let msg = if self.scanning {
-                tr("scanning")
-            } else {
-                tr("no_games")
-            };
-            p.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                msg,
-                FontId::proportional(24.0),
-                Color32::from_gray(200),
-            );
+            self.draw_empty(ui, rect);
+            ui.set_opacity(solid);
             return;
         }
         // While dragged the ribbon sits where the pointer put it.

@@ -20,6 +20,8 @@ pub enum S {
     OskOn,
     Pinned,
     Speed,
+    /// The first start's introduction again.
+    Welcome,
     Orientation,
     Flow,
     Anchor,
@@ -97,100 +99,121 @@ enum Row {
     Item(S),
 }
 
-const ROWS: &[Row] = &[
-    Row::Head("s_ribbon"),
-    Row::Item(S::Orientation),
-    Row::Item(S::Flow),
-    Row::Item(S::Looped),
-    Row::Item(S::Anchor),
-    Row::Item(S::Sort),
-    Row::Head("s_cards"),
-    Row::Item(S::Shape),
-    Row::Item(S::LibShape),
-    Row::Item(S::Size),
-    Row::Item(S::Spacing),
-    Row::Item(S::SelScale),
-    Row::Item(S::Dim),
-    Row::Item(S::Tilt),
-    Row::Item(S::TiltMode),
-    Row::Item(S::Rounding),
-    Row::Item(S::Reflection),
-    Row::Item(S::CardLife),
-    Row::Item(S::Titles),
-    Row::Head("s_accent"),
-    Row::Item(S::AccentMode),
-    Row::Item(S::Color1),
-    Row::Item(S::Color2),
-    Row::Item(S::Glow),
-    Row::Head("s_back"),
-    Row::Item(S::BgHero),
-    Row::Item(S::BgMove),
-    Row::Item(S::BgDim),
-    Row::Item(S::BgTint),
-    Row::Item(S::Mood),
-    Row::Item(S::Depth),
-    Row::Item(S::Splash),
-    Row::Item(S::Festive),
-    Row::Item(S::FestiveFx),
-    Row::Item(S::FestiveColors),
-    Row::Item(S::Rest),
-    Row::Head("s_saver"),
-    Row::Item(S::Saver),
-    Row::Item(S::SaverTry),
-    Row::Head("s_general"),
-    Row::Item(S::Lang),
-    Row::Item(S::Fullscreen),
-    Row::Item(S::UiScale),
-    Row::Item(S::OskOn),
-    Row::Item(S::Pinned),
-    Row::Item(S::Speed),
-    Row::Item(S::ThemeMusic),
-    Row::Item(S::ThemeMusicRibbon),
-    Row::Item(S::MusicVolume),
-    Row::Head("s_sounds"),
-    Row::Item(S::UiSounds),
-    Row::Item(S::SoundPack),
-    Row::Item(S::SoundVolume),
-    Row::Item(S::SoundStore),
-    Row::Head("s_sources"),
-    Row::Item(S::Steam),
-    Row::Item(S::Heroic),
-    Row::Item(S::Lutris),
-    Row::Item(S::Hydra),
-    Row::Item(S::Own),
-    Row::Item(S::Prefixes),
-    Row::Item(S::FilePortal),
-    Row::Item(S::GroupModTabs),
-    Row::Item(S::Rescan),
-    Row::Item(S::Base),
-    Row::Head("s_saves"),
-    Row::Item(S::SavesEvery),
-    Row::Item(S::SavesKeep),
-    Row::Head("s_hub"),
-    Row::Item(S::Hub),
-    Row::Item(S::HubProfile),
-    Row::Item(S::HubProtons),
-    Row::Head("s_ach"),
-    Row::Item(S::TrophyBadges),
-    Row::Item(S::RarityStyle),
-    Row::Item(S::GradeStyle),
-    Row::Item(S::AchNotify),
-    Row::Item(S::AchBanner),
-    Row::Item(S::BannerPos),
-    Row::Item(S::BannerSize),
-    Row::Item(S::BannerTry),
-    Row::Item(S::AchVolume),
-    Row::Item(S::AchRecap),
-    Row::Head("s_account"),
-    Row::Item(S::Account),
-    Row::Item(S::Uninstalled),
-    Row::Item(S::SteamLibs),
-    Row::Head("s_sgdb"),
-    Row::Item(S::Sgdb),
+/// The page's tabs (LT / RT), each a list under its headings.
+const TABS: &[(&str, &[Row])] = &[
+    ("s_general", &[
+        Row::Item(S::Lang),
+        Row::Item(S::Fullscreen),
+        Row::Item(S::UiScale),
+        Row::Item(S::OskOn),
+        Row::Item(S::Pinned),
+        Row::Item(S::Speed),
+        Row::Item(S::Rest),
+        Row::Item(S::Welcome),
+        Row::Head("s_saver"),
+        Row::Item(S::Saver),
+        Row::Item(S::SaverTry),
+    ]),
+    ("st_look", &[
+        Row::Head("s_ribbon"),
+        Row::Item(S::Orientation),
+        Row::Item(S::Flow),
+        Row::Item(S::Looped),
+        Row::Item(S::Anchor),
+        Row::Item(S::Sort),
+        Row::Head("s_cards"),
+        Row::Item(S::Shape),
+        Row::Item(S::LibShape),
+        Row::Item(S::Size),
+        Row::Item(S::Spacing),
+        Row::Item(S::SelScale),
+        Row::Item(S::Dim),
+        Row::Item(S::Tilt),
+        Row::Item(S::TiltMode),
+        Row::Item(S::Rounding),
+        Row::Item(S::Reflection),
+        Row::Item(S::CardLife),
+        Row::Item(S::Titles),
+        Row::Head("s_accent"),
+        Row::Item(S::AccentMode),
+        Row::Item(S::Color1),
+        Row::Item(S::Color2),
+        Row::Item(S::Glow),
+    ]),
+    ("s_back", &[
+        Row::Item(S::BgHero),
+        Row::Item(S::BgMove),
+        Row::Item(S::BgDim),
+        Row::Item(S::BgTint),
+        Row::Item(S::Mood),
+        Row::Item(S::Depth),
+        Row::Item(S::Splash),
+        Row::Head("st_festive"),
+        Row::Item(S::Festive),
+        Row::Item(S::FestiveFx),
+        Row::Item(S::FestiveColors),
+    ]),
+    ("st_sound", &[
+        Row::Head("s_sounds"),
+        Row::Item(S::UiSounds),
+        Row::Item(S::SoundPack),
+        Row::Item(S::SoundVolume),
+        Row::Item(S::SoundStore),
+        Row::Head("st_music"),
+        Row::Item(S::ThemeMusic),
+        Row::Item(S::ThemeMusicRibbon),
+        Row::Item(S::MusicVolume),
+    ]),
+    ("st_games", &[
+        Row::Head("s_sources"),
+        Row::Item(S::Steam),
+        Row::Item(S::Heroic),
+        Row::Item(S::Lutris),
+        Row::Item(S::Hydra),
+        Row::Item(S::Own),
+        Row::Item(S::Rescan),
+        Row::Head("s_account"),
+        Row::Item(S::Account),
+        Row::Item(S::Uninstalled),
+        Row::Item(S::SteamLibs),
+        Row::Head("s_sgdb"),
+        Row::Item(S::Sgdb),
+        Row::Head("st_more"),
+        Row::Item(S::Prefixes),
+        Row::Item(S::Base),
+        Row::Item(S::GroupModTabs),
+        Row::Item(S::FilePortal),
+    ]),
+    ("s_ach", &[
+        Row::Item(S::TrophyBadges),
+        Row::Item(S::RarityStyle),
+        Row::Item(S::GradeStyle),
+        Row::Item(S::AchNotify),
+        Row::Item(S::AchBanner),
+        Row::Item(S::BannerPos),
+        Row::Item(S::BannerSize),
+        Row::Item(S::BannerTry),
+        Row::Item(S::AchVolume),
+        Row::Item(S::AchRecap),
+    ]),
+    ("st_saves", &[
+        Row::Head("s_saves"),
+        Row::Item(S::SavesEvery),
+        Row::Item(S::SavesKeep),
+        Row::Head("s_hub"),
+        Row::Item(S::Hub),
+        Row::Item(S::HubProfile),
+        Row::Item(S::HubProtons),
+    ]),
 ];
+/// The tab with the ribbon's looks: a preview goes with it.
+pub const LOOK: usize = 1;
+pub const GAMES: usize = 4;
 
-fn items() -> Vec<S> {
-    ROWS.iter()
+fn items(tab: usize) -> Vec<S> {
+    TABS[tab]
+        .1
+        .iter()
         .filter_map(|r| if let Row::Item(s) = r { Some(*s) } else { None })
         .collect()
 }
@@ -256,6 +279,7 @@ fn kind(s: S) -> Kind {
         | S::SteamLibs
         | S::Prefixes
         | S::SaverTry
+        | S::Welcome
         | S::BannerTry => Kind::Button,
         _ => Kind::Choice,
     }
@@ -269,6 +293,7 @@ fn label(s: S) -> &'static str {
         S::OskOn => "osk_on",
         S::Pinned => "sidebar_pinned",
         S::Speed => "speed",
+        S::Welcome => "wl_again",
         S::Orientation => "orientation",
         S::Flow => "flow",
         S::Anchor => "anchor",
@@ -795,6 +820,7 @@ impl App {
                     self.hub_profiles(folder);
                 }
                 S::SaverTry => self.saver_start(),
+                S::Welcome => self.welcome_open(),
                 S::BannerTry => {
                     // The banner reads the settings from disk.
                     self.cfg.save();
@@ -807,7 +833,7 @@ impl App {
     }
 
     pub fn settings_input(&mut self, a: Action) -> bool {
-        let list = items();
+        let list = items(self.set.tab);
         let s = list[self.set.sel.min(list.len() - 1)];
         if let Some(e) = self.set.color_edit {
             match a {
@@ -832,10 +858,95 @@ impl App {
             Action::Left => self.adjust(s, -1),
             Action::Right => self.adjust(s, 1),
             Action::Accept => self.activate(s),
+            Action::LeftTrigger => self.settings_tab(self.set.tab as i32 - 1),
+            Action::RightTrigger => self.settings_tab(self.set.tab as i32 + 1),
             Action::Back => return true,
             _ => {}
         }
         false
+    }
+
+    /// Another tab, from its top; past the last one the first.
+    pub fn settings_tab(&mut self, to: i32) {
+        self.set.tab = to.rem_euclid(TABS.len() as i32) as usize;
+        self.set.sel = 0;
+        self.set.scroll = 0.0;
+        self.set.color_edit = None;
+    }
+
+    /// The tabs along the top, made to fit; the one clicked is opened.
+    fn draw_set_tabs(&mut self, ui: &Ui, row: Rect) {
+        let p = ui.painter_at(row.expand(2.0));
+        let lay = |size: f32| -> Vec<_> {
+            TABS.iter()
+                .enumerate()
+                .map(|(i, (k, _))| {
+                    let c = Color32::from_gray(if i == self.set.tab { 255 } else { 170 });
+                    p.layout_no_wrap(tr(k).to_string(), FontId::proportional(size), c)
+                })
+                .collect()
+        };
+        let (mut size, mut pad) = (18.0, 34.0);
+        let mut all = lay(size);
+        let w: f32 = all.iter().map(|g| g.size().x + pad + 8.0).sum();
+        if w > row.width() {
+            let k = row.width() / w;
+            size *= k;
+            pad *= k;
+            all = lay(size);
+        }
+        let mut x = row.left();
+        let mut to = None;
+        for (i, g) in all.into_iter().enumerate() {
+            let r = Rect::from_min_size(pos2(x, row.top()), vec2(g.size().x + pad, row.height()));
+            x = r.right() + 8.0;
+            p.rect_filled(
+                r,
+                r.height() / 2.0,
+                if i == self.set.tab {
+                    self.accent.0.gamma_multiply(0.55)
+                } else {
+                    Color32::from_white_alpha(14)
+                },
+            );
+            p.galley(r.center() - g.size() / 2.0, g, Color32::WHITE);
+            if ui.interact(r, ui.id().with(("set_tab", i)), Sense::click()).clicked() {
+                to = Some(i as i32);
+            }
+        }
+        if let Some(i) = to {
+            self.side_focus = false;
+            self.settings_tab(i);
+        }
+    }
+
+    /// What the chosen setting does, from `area`'s top (or on its bottom);
+    /// returns the height taken.
+    fn draw_note(&self, ui: &Ui, area: Rect, s: S, bottom: bool) -> f32 {
+        let p = ui.painter_at(area);
+        let w = area.width() - 48.0;
+        let title = p.layout(label(s).to_string(), FontId::proportional(20.0), Color32::WHITE, w);
+        let text = p.layout(
+            super::notes::note(s).to_string(),
+            FontId::proportional(17.0),
+            Color32::from_gray(200),
+            w,
+        );
+        let h = 20.0 + title.size().y + 8.0 + text.size().y + 20.0;
+        let top = if bottom { area.bottom() - h } else { area.top() };
+        let r = Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), h));
+        p.rect_filled(r, 18.0, Color32::from_black_alpha(120));
+        p.rect_stroke(
+            r,
+            18.0,
+            Stroke::new(1.0, Color32::from_white_alpha(30)),
+            StrokeKind::Inside,
+        );
+        let at = r.min + vec2(24.0, 20.0);
+        let under = title.size().y + 8.0;
+        p.galley(at, title, Color32::WHITE);
+        p.galley(at + vec2(0.0, under), text, Color32::WHITE);
+        h
     }
 
     pub fn draw_settings(&mut self, ui: &mut Ui, rect: Rect) {
@@ -848,21 +959,26 @@ impl App {
             FontId::proportional(32.0),
             Color32::WHITE,
         );
+        self.draw_set_tabs(
+            ui,
+            Rect::from_min_size(rect.left_top() + vec2(0.0, 64.0), vec2(rect.width(), 38.0)),
+        );
         let list_w = (rect.width() * 0.5).clamp(420.0, 680.0);
         let view = Rect::from_min_max(
-            pos2(rect.left(), rect.top() + 76.0),
+            pos2(rect.left(), rect.top() + 112.0),
             pos2(rect.left() + list_w, rect.bottom()),
         );
         let row_h = 54.0;
         let head_h = 50.0;
         let edit_h = 3.0 * 40.0 + 10.0;
         // Where each row is.
-        let list = items();
+        let rows = TABS[self.set.tab].1;
+        let list = items(self.set.tab);
         let sel = self.set.sel.min(list.len() - 1);
         let mut ys = Vec::new();
         let mut y = 0.0;
         let mut sel_span = (0.0, 0.0);
-        for r in ROWS {
+        for r in rows {
             match r {
                 Row::Head(_) => {
                     ys.push(y);
@@ -912,7 +1028,7 @@ impl App {
         let mut item_i = 0;
         let mut clicked: Option<(usize, i32)> = None;
         let mut drag: Option<(usize, f32)> = None;
-        for (ri, r) in ROWS.iter().enumerate() {
+        for (ri, r) in rows.iter().enumerate() {
             let top = view.top() + ys[ri] - scroll;
             match r {
                 Row::Head(k) => {
@@ -1051,13 +1167,21 @@ impl App {
                 }
             }
         }
-        self.draw_preview(
-            ui,
-            Rect::from_min_max(
-                pos2(view.right() + 36.0, rect.top() + 76.0),
-                pos2(rect.right(), rect.bottom() - 10.0),
-            ),
+        // The tab may just have changed under a click.
+        let s = list[self.set.sel.min(list.len() - 1)];
+        let side = Rect::from_min_max(
+            pos2(view.right() + 36.0, view.top() + 8.0),
+            pos2(rect.right(), rect.bottom() - 10.0),
         );
+        if side.width() < 200.0 {
+            return;
+        }
+        let look = self.set.tab == LOOK;
+        let h = self.draw_note(ui, side, s, look);
+        if look {
+            let r = Rect::from_min_max(side.min, pos2(side.right(), side.bottom() - h - 14.0));
+            self.draw_preview(ui, r);
+        }
     }
 
     fn draw_value(&self, p: &egui::Painter, vr: Rect, s: S, focused: bool, tc: Color32) {
@@ -1165,16 +1289,19 @@ impl App {
                     Stroke::new(1.5, Color32::from_white_alpha(120)),
                     StrokeKind::Inside,
                 );
-                p.text(
+                let code = p.text(
                     pos2(sw.left() - 14.0, sw.center().y),
                     Align2::RIGHT_CENTER,
                     format!("#{:02X}{:02X}{:02X}", v[0], v[1], v[2]),
                     FontId::monospace(16.0),
                     tc,
                 );
-                // The presets, small.
+                // The presets, small, as many as there is room for.
                 let mut x = vr.left() + 4.0;
                 for pr in PRESETS.iter().take(6) {
+                    if x + 18.0 > code.left() {
+                        break;
+                    }
                     let r = Rect::from_center_size(pos2(x + 7.0, vr.center().y), vec2(14.0, 14.0));
                     p.circle_filled(r.center(), 6.0, Color32::from_rgb(pr[0], pr[1], pr[2]));
                     if *pr == v {
@@ -1193,7 +1320,7 @@ impl App {
                     S::Sgdb if self.sgdb.has_key == Some(true) => tr("sgdb_disconnect").to_string(),
                     S::Sgdb => tr("sgdb_connect").to_string(),
                     S::SoundStore | S::SteamLibs | S::Prefixes => tr("open").to_string(),
-                    S::BannerTry | S::SaverTry => tr("banner_show").to_string(),
+                    S::BannerTry | S::SaverTry | S::Welcome => tr("banner_show").to_string(),
                     S::Hub if crate::hub::local().folder.as_os_str().is_empty() => {
                         tr("hub_choose").to_string()
                     }
@@ -1361,7 +1488,7 @@ impl App {
     }
 
     /// The ribbon as it will look, small.
-    fn draw_preview(&mut self, ui: &mut Ui, area: Rect) {
+    pub(super) fn draw_preview(&mut self, ui: &mut Ui, area: Rect) {
         if area.width() < 200.0 {
             return;
         }

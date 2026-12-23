@@ -14,6 +14,8 @@ use crate::input::Action;
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuFor {
     Game(String),
+    /// What is needed seldom, behind "More…".
+    More(String),
     Coll(u64),
     /// Power off, restart, log out.
     Power,
@@ -32,6 +34,7 @@ pub struct Menu {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Item {
     Open,
+    More,
     Play,
     /// In this collection or not (a tick).
     Toggle(u64),
@@ -71,11 +74,53 @@ impl App {
         });
     }
 
+    /// A game's seldom needed things: its files, libraries and drivers.
+    fn rare_items(&self, key: &str) -> Vec<(Item, String, Option<bool>)> {
+        let mut v = Vec::new();
+        let Some(g) = self.game_by_key(key) else {
+            return v;
+        };
+        if self.can_move(key) {
+            let what = if g.source == crate::game::Source::Steam {
+                "mg_move_dots"
+            } else {
+                "rl_dots"
+            };
+            v.push((Item::Move, tr(what).to_string(), None));
+        }
+        if self.can_shelf(key) {
+            v.push((Item::Shelf, tr(if g.installed { "gh_menu" } else { "gh_back" }).to_string(), None));
+        }
+        if self.can_port(key) {
+            v.push((Item::Port, tr("pt_menu").to_string(), None));
+        }
+        if self.can_tricks(key) {
+            v.push((Item::Tricks, tr("pg_tricks").to_string(), None));
+        }
+        if self.can_dll_mods(key) {
+            v.push((Item::DllMods, tr("dm_menu").to_string(), None));
+        }
+        if self.can_shader_cache(key) {
+            let n = self.shader_gb(key);
+            let now = if n == 0 {
+                String::new()
+            } else {
+                format!(": {n} {}", tr("sh_gb"))
+            };
+            v.push((Item::Shaders, format!("{}{now}", tr("sh_menu")), None));
+        }
+        if self.can_uninstall(key) {
+            v.push((Item::Uninstall, tr("mg_uninstall_dots").to_string(), None));
+        }
+        v
+    }
+
     fn menu_items(&self) -> Vec<(Item, String, Option<bool>)> {
         let Some(m) = &self.menu else {
             return Vec::new();
         };
         match &m.what {
+            MenuFor::More(key) => self.rare_items(key),
             MenuFor::Game(key) => {
                 let Some(g) = self.game_by_key(key) else {
                     return Vec::new();
@@ -94,46 +139,20 @@ impl App {
                 {
                     v.push((Item::CancelJob, tr("mg_cancel").to_string(), None));
                 } else {
-                    if self.can_move(key) {
-                        let what = if g.source == crate::game::Source::Steam {
-                            "mg_move_dots"
-                        } else {
-                            "rl_dots"
-                        };
-                        v.push((Item::Move, tr(what).to_string(), None));
-                    }
                     if g.source == crate::game::Source::Own {
                         v.push((Item::ProgSettings, tr("pg_settings").to_string(), None));
-                    }
-                    if self.can_tricks(key) {
-                        v.push((Item::Tricks, tr("pg_tricks").to_string(), None));
-                    }
-                    if self.can_shader_cache(key) {
-                        let n = self.shader_gb(key);
-                        let now = if n == 0 {
-                            String::new()
-                        } else {
-                            format!(": {n} {}", tr("sh_gb"))
-                        };
-                        v.push((Item::Shaders, format!("{}{now}", tr("sh_menu")), None));
-                    }
-                    if self.can_port(key) {
-                        v.push((Item::Port, tr("pt_menu").to_string(), None));
-                    }
-                    if self.can_shelf(key) {
-                        v.push((Item::Shelf, tr(if g.installed { "gh_menu" } else { "gh_back" }).to_string(), None));
                     }
                     if self.can_saves(key) {
                         v.push((Item::Saves, tr("sv_menu").to_string(), None));
                     }
-                    if self.can_dll_mods(key) {
-                        v.push((Item::DllMods, tr("dm_menu").to_string(), None));
-                    }
                     if self.can_gse_ach(key) {
                         v.push((Item::GseAch, tr("gse_menu").to_string(), None));
                     }
-                    if self.can_uninstall(key) {
-                        v.push((Item::Uninstall, tr("mg_uninstall_dots").to_string(), None));
+                    let more = self.rare_items(key);
+                    if more.len() > 1 {
+                        v.push((Item::More, tr("ctx_more").to_string(), None));
+                    } else {
+                        v.extend(more);
                     }
                 }
                 let facts = self.facts(g);
@@ -159,7 +178,15 @@ impl App {
         let Some(what) = self.menu.as_ref().map(|m| m.what.clone()) else {
             return;
         };
+        let what = match what {
+            MenuFor::More(k) => MenuFor::Game(k),
+            w => w,
+        };
         match (it, what) {
+            (Item::More, MenuFor::Game(k)) => {
+                let at = self.menu.as_ref().and_then(|m| m.at);
+                self.open_menu(MenuFor::More(k), at);
+            }
             (Item::Open, MenuFor::Game(k)) => {
                 self.menu = None;
                 self.open_game(k);
@@ -255,6 +282,13 @@ impl App {
         }
     }
 
+    /// Is "More…" the chosen one?
+    #[cfg(test)]
+    pub(crate) fn menu_at_more(&self) -> bool {
+        let sel = self.menu.as_ref().map_or(0, |m| m.sel);
+        self.menu_items().get(sel).is_some_and(|i| i.0 == Item::More)
+    }
+
     pub fn menu_input(&mut self, a: Action) {
         let items = self.menu_items();
         let n = items.len();
@@ -267,6 +301,18 @@ impl App {
                 let it = items.get(m.sel).map(|i| i.0);
                 if let Some(it) = it {
                     self.menu_act(it);
+                }
+            }
+            // Back to the game's menu, at "More…".
+            Action::Back if matches!(m.what, MenuFor::More(_)) => {
+                let (what, at) = (m.what.clone(), m.at);
+                if let MenuFor::More(k) = what {
+                    self.open_menu(MenuFor::Game(k), at);
+                    let i = self.menu_items().iter().position(|i| i.0 == Item::More);
+                    if let Some(m) = &mut self.menu {
+                        m.sel = i.unwrap_or(0);
+                        m.follow = true;
+                    }
                 }
             }
             Action::Back | Action::Actions | Action::Menu => self.menu = None,
@@ -285,7 +331,7 @@ impl App {
         let p = ui.ctx().layer_painter(layer);
         let (c1, _) = self.accent;
         let title = match &m.what {
-            MenuFor::Game(k) => self
+            MenuFor::Game(k) | MenuFor::More(k) => self
                 .game_by_key(k)
                 .map(|g| g.title.clone())
                 .unwrap_or_default(),

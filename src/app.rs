@@ -59,6 +59,8 @@ pub struct Ribbon {
     pub dragging: bool,
     /// Cards a second while dragged, for the flick on release.
     pub vel: f32,
+    /// With no games: the button chosen there.
+    pub btn: usize,
 }
 
 #[derive(Default)]
@@ -136,6 +138,7 @@ pub struct GameView {
 
 #[derive(Default)]
 pub struct SettingsState {
+    pub tab: usize,
     pub sel: usize,
     /// Editing a colour: which component (hue, saturation, brightness).
     pub color_edit: Option<usize>,
@@ -300,10 +303,13 @@ pub struct App {
     /// rescan moving the choice makes no sound).
     pub(crate) last_input: Instant,
     pub saver: Option<crate::ui::saver::Saver>,
+    /// The introduction at the first start.
+    pub welcome: Option<crate::ui::welcome::Welcome>,
 }
 
 impl App {
     pub fn new(ctx: egui::Context) -> Self {
+        let first = Config::first_start();
         let cfg = Config::load();
         crate::i18n::set(cfg.lang);
         crate::keyboard::set_enabled(&crate::keyboard::default_codes(if crate::i18n::ru() {
@@ -445,7 +451,11 @@ impl App {
             nav: NavMark::default(),
             last_input: Instant::now(),
             saver: None,
+            welcome: None,
         };
+        if first && std::env::var_os("LENTA_DRY_RUN").is_none() {
+            app.welcome_open();
+        }
         app.rescan();
         app
     }
@@ -1049,6 +1059,7 @@ impl App {
             || self.recaps.open.is_some()
             || self.events.reading.is_some()
             || self.splash_up()
+            || self.welcome.is_some()
     }
 
     fn nav_mark(&self) -> NavMark {
@@ -1075,6 +1086,7 @@ impl App {
                 self.libv.my_open.map_or(-1, |v| v as i64),
                 self.sys.sel as i64,
                 self.sys.filter as i64,
+                self.set.tab as i64,
                 self.set.sel as i64,
                 self.sounds.tab as i64,
                 self.sounds.grid.sel as i64,
@@ -1225,6 +1237,10 @@ impl App {
     }
 
     fn handle_quiet(&mut self, a: Action) {
+        if self.welcome.is_some() {
+            self.welcome_input(a);
+            return;
+        }
         if self.osk.is_some() {
             self.osk_input(a);
             return;
@@ -1352,6 +1368,9 @@ impl App {
     }
 
     pub fn hint_items(&self) -> Vec<(Btn, &'static str)> {
+        if self.welcome.is_some() {
+            return self.welcome_hints();
+        }
         if self.osk.as_ref().is_some_and(|o| o.bare) {
             return vec![(Btn::Menu, tr("osk_done")), (Btn::B, tr("cancel"))];
         }
@@ -1517,6 +1536,8 @@ impl App {
             return vec![(Btn::A, tr("open")), (Btn::B, tr("back"))];
         }
         let mut v = match self.page {
+            Page::Home if self.games.is_empty() && self.scanning => vec![],
+            Page::Home if self.games.is_empty() => vec![(Btn::A, tr("choose"))],
             Page::Home => vec![
                 (Btn::A, tr("open")),
                 (Btn::X, tr("play")),
@@ -1544,7 +1565,11 @@ impl App {
             Page::Trophies => vec![(Btn::A, tr("open")), (Btn::B, tr("back"))],
             Page::Events => self.events_hints(),
             Page::System => vec![(Btn::A, tr("launch")), (Btn::LT, tr("filter"))],
-            Page::Settings => vec![(Btn::Dpad, tr("change")), (Btn::B, tr("back"))],
+            Page::Settings => vec![
+                (Btn::Dpad, tr("change")),
+                (Btn::LT, tr("tab")),
+                (Btn::B, tr("back")),
+            ],
             Page::About => vec![],
             Page::Proton => vec![(Btn::A, tr("pu_act")), (Btn::Dpad, tr("scroll"))],
             Page::Module(_) => self.modview_hints(crate::ui::modules::Which::Page),
@@ -1558,7 +1583,7 @@ impl App {
             }
         };
         v.push((Btn::LB, tr("pages")));
-        v.push((Btn::View, tr("menu")));
+        v.push((Btn::View, tr("panel")));
         v
     }
 
@@ -1844,6 +1869,23 @@ impl eframe::App for App {
                 }
                 self.draw_background(ui, full);
                 let hints_h = 52.0;
+                if self.welcome.is_some() {
+                    let bar = Rect::from_min_max(
+                        egui::pos2(full.left(), full.bottom() - hints_h),
+                        full.max,
+                    );
+                    self.draw_welcome(ui, Rect::from_min_max(full.min, bar.right_top()));
+                    crate::ui::widgets::hints(
+                        ui.painter(),
+                        bar.shrink2(vec2(16.0, 10.0)),
+                        &self.hint_items(),
+                        self.glyphs,
+                    );
+                    return;
+                }
+                // Over Home; on the other pages, which are all text, under
+                // them (draw_background).
+                let over = self.home_scene();
                 if self.game.is_some() {
                     let body = Rect::from_min_max(
                         full.min,
@@ -1880,7 +1922,9 @@ impl eframe::App for App {
                     }
                 }
                 // What hangs along the top, over the page.
-                festive_layer(ui, crate::ui::festive::Layer::Top, self.cfg.festive_fx);
+                if over {
+                    festive_layer(ui, crate::ui::festive::Layer::Top, self.cfg.festive_fx);
+                }
                 let hints =
                     Rect::from_min_max(egui::pos2(full.left(), full.bottom() - hints_h), full.max);
                 let p = ui.painter();
@@ -1908,7 +1952,9 @@ impl eframe::App for App {
                     );
                 }
                 // Snow, hearts, bats, a rocket: over it all but the dialogs.
-                festive_layer(ui, crate::ui::festive::Layer::Fly, self.cfg.festive_fx);
+                if over {
+                    festive_layer(ui, crate::ui::festive::Layer::Fly, self.cfg.festive_fx);
+                }
                 if self.login.is_some() {
                     self.draw_login(ui, full);
                 }
