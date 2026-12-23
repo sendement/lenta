@@ -125,6 +125,12 @@ impl App {
         }
     }
 
+    /// The ribbon went a whole turn round: so did what follows it.
+    pub(crate) fn stage_turned(&mut self, by: f32) {
+        self.stage.art -= by;
+        self.stage.words -= by;
+    }
+
     /// Anything of it still on the move?
     pub(crate) fn stage_moving(&self) -> bool {
         let s = &self.stage;

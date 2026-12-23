@@ -23,6 +23,7 @@ pub enum S {
     Orientation,
     Flow,
     Anchor,
+    Looped,
     Sort,
     Shape,
     LibShape,
@@ -96,6 +97,7 @@ const ROWS: &[Row] = &[
     Row::Head("s_ribbon"),
     Row::Item(S::Orientation),
     Row::Item(S::Flow),
+    Row::Item(S::Looped),
     Row::Item(S::Anchor),
     Row::Item(S::Sort),
     Row::Head("s_cards"),
@@ -212,6 +214,7 @@ fn kind(s: S) -> Kind {
         | S::Titles
         | S::BgHero
         | S::BgTint
+        | S::Looped
         | S::Depth
         | S::Splash
         | S::FestiveColors
@@ -278,6 +281,7 @@ fn label(s: S) -> &'static str {
         S::BgDim => "bg_dim",
         S::BgTint => "bg_tint",
         S::BgMove => "bg_move",
+        S::Looped => "looped",
         S::Depth => "depth",
         S::Splash => "splash",
         S::Festive => "festive",
@@ -349,6 +353,7 @@ fn toggle_ref(c: &mut Config, s: S) -> Option<&mut bool> {
         S::Titles => &mut c.titles,
         S::BgHero => &mut c.bg_hero,
         S::BgTint => &mut c.bg_tint,
+        S::Looped => &mut c.looped,
         S::Depth => &mut c.depth,
         S::Splash => &mut c.splash,
         S::FestiveColors => &mut c.festive_colors,

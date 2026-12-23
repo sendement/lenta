@@ -254,10 +254,9 @@ impl App {
         };
         if step != 0 {
             let to = self.home.sel as i32 + step;
-            if to < 0 || to >= n as i32 {
-                return false;
+            if (0..n as i32).contains(&to) || ribbon::round(&self.cfg, n) {
+                self.turn_to(to);
             }
-            self.home.sel = to as usize;
             return false;
         }
         match a {
@@ -279,6 +278,24 @@ impl App {
             _ => {}
         }
         false
+    }
+
+    /// Choose the card at `to`: past an end it is the other end's when the
+    /// ribbon goes round, else the last there is.
+    fn turn_to(&mut self, to: i32) {
+        let n = self.games.len() as i32;
+        if n == 0 {
+            return;
+        }
+        if !ribbon::round(&self.cfg, n as usize) {
+            self.home.sel = to.clamp(0, n - 1) as usize;
+            return;
+        }
+        self.home.sel = to.rem_euclid(n) as usize;
+        // A whole turn back or on, all of it: the way there stays as short.
+        let turns = to.div_euclid(n) * n;
+        self.home.pos -= turns as f32;
+        self.stage_turned(turns as f32);
     }
 
     pub fn draw_home(&mut self, ui: &mut Ui, rect: Rect) {
@@ -369,15 +386,18 @@ impl App {
         if out.dragging {
             self.home.dragging = true;
             self.side_focus = false;
-            self.home.pos = (self.home.pos + out.drag).clamp(-0.4, last + 0.4);
-            self.home.sel = self.home.pos.round().clamp(0.0, last) as usize;
+            self.home.pos += out.drag;
+            if !ribbon::round(&self.cfg, self.games.len()) {
+                self.home.pos = self.home.pos.clamp(-0.4, last + 0.4);
+            }
+            self.turn_to(self.home.pos.round() as i32);
             let v = out.drag / self.dt.max(0.001);
             self.home.vel = self.home.vel * 0.7 + v * 0.3;
         }
         if out.released {
             // A flick carries on a little.
             let to = self.home.pos + (self.home.vel * 0.18).clamp(-6.0, 6.0);
-            self.home.sel = to.round().clamp(0.0, last) as usize;
+            self.turn_to(to.round() as i32);
             self.home.dragging = false;
             self.home.vel = 0.0;
         }
@@ -385,8 +405,7 @@ impl App {
         while self.home.wheel.abs() >= 50.0 {
             let s = self.home.wheel.signum();
             self.home.wheel -= s * 50.0;
-            let to = (self.home.sel as i32 + s as i32).clamp(0, self.games.len() as i32 - 1);
-            self.home.sel = to as usize;
+            self.turn_to(self.home.sel as i32 + s as i32);
         }
         if out.scroll == 0.0 {
             self.home.wheel *= 0.9;

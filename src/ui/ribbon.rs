@@ -134,6 +134,17 @@ pub struct Look<'a> {
     pub hide: bool,
 }
 
+/// Does it go round? With few games the same ones would be on both sides.
+pub fn round(cfg: &Config, n: usize) -> bool {
+    cfg.looped && n >= 5
+}
+
+/// How much of a card `d` places off is there, of `n` going round: on the
+/// far side it leaves one end and comes in at the other.
+fn far_side(d: f32, n: usize) -> f32 {
+    ((n as f32 / 2.0 - d.abs()) * 2.0).clamp(0.0, 1.0)
+}
+
 /// Draw the ribbon in `rect`; `pos` is the (animated) index in the middle.
 pub fn draw(
     ui: &mut Ui,
@@ -224,10 +235,20 @@ pub fn draw(
         vec2(0.0, dir)
     };
     let reach = (len / step.max(1.0)).ceil() as i32 + 2;
-    let lo = (pos.floor() as i32 - reach).max(0);
-    let hi = (pos.ceil() as i32 + reach).min(games.len() as i32 - 1);
+    let n = games.len() as i32;
+    let round = round(cfg, games.len());
+    let (mut lo, mut hi) = (pos.floor() as i32 - reach, pos.ceil() as i32 + reach);
+    if round {
+        // Each game once.
+        lo = lo.max((pos - n as f32 / 2.0).floor() as i32 + 1);
+        hi = hi.min(lo + n - 1);
+    } else {
+        (lo, hi) = (lo.max(0), hi.min(n - 1));
+    }
     let painter = ui.painter_at(rect);
-    let mut order: Vec<(usize, f32)> = (lo..=hi).map(|i| (i as usize, i as f32 - pos)).collect();
+    let mut order: Vec<(usize, f32)> = (lo..=hi)
+        .map(|i| (i.rem_euclid(n) as usize, i as f32 - pos))
+        .collect();
     order.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
     let mut hits: Vec<(usize, Rect)> = Vec::new();
     for (i, d) in order {
@@ -254,6 +275,9 @@ pub fn draw(
         let mut alpha = 1.0;
         if cfg.anchor == Anchor::Start && d < 0.0 {
             alpha = (1.0 + d * 1.4).clamp(0.0, 1.0);
+        }
+        if round {
+            alpha *= far_side(d, games.len());
         }
         if alpha <= 0.01 {
             continue;
@@ -364,4 +388,23 @@ pub fn draw(
         out.scroll = s;
     }
     out
+}
+
+#[cfg(test)]
+mod round_tests {
+    use super::*;
+
+    #[test]
+    fn leaves_and_comes_in_unseen() {
+        for n in 5..12 {
+            assert_eq!(far_side(0.0, n), 1.0);
+            // Its neighbours whole; at the far side nothing.
+            assert_eq!(far_side(1.0, n), 1.0);
+            assert_eq!(far_side(-(n as f32) / 2.0, n), 0.0);
+        }
+        let mut c = Config::default();
+        assert!(round(&c, 5) && !round(&c, 4));
+        c.looped = false;
+        assert!(!round(&c, 50));
+    }
 }

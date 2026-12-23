@@ -2393,7 +2393,7 @@ fn finger() {
     h.state_mut().set.scroll = 0.0;
     steps(&mut h, 5);
     // The Size slider's row, under two headings.
-    let y = 76.0 + 50.0 + 4.0 * 54.0 + 50.0 + 2.0 * 54.0 + 24.0;
+    let y = 76.0 + 50.0 + 5.0 * 54.0 + 50.0 + 2.0 * 54.0 + 24.0;
     swipe(&mut h, pos2(520.0, y), pos2(600.0, y));
     steps(&mut h, 3);
     assert!(h.state().cfg.card_size != before.card_size, "slider still");
@@ -3548,4 +3548,47 @@ fn stage() {
     h.state_mut().launching = None;
     settle(&mut h, 20);
     assert!(!h.state().stage_moving());
+}
+
+/// The ribbon goes round: from the first back to the last by one step, by
+/// the pad, the wheel and a drag; the cards never jump.
+#[test]
+#[ignore]
+fn goes_round() {
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let mut h = harness_at([1600.0, 900.0], 0.033);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    h.state_mut().cfg.festive = crate::config::Festive::Off;
+    h.state_mut().games.truncate(9);
+    let n = h.state().games.len();
+    if n < 5 {
+        return;
+    }
+    settle(&mut h, 20);
+    let off = |h: &Harness<'static, App>| h.state().home.pos - h.state().home.sel as f32;
+    h.state_mut().handle(Action::Left);
+    assert_eq!(h.state().home.sel, n - 1);
+    assert!((off(&h) - 1.0).abs() < 0.01, "one step, not all the way");
+    settle(&mut h, 2);
+    snap(&mut h, &dir, "round-last");
+    assert!(!h.state().stage_moving());
+    h.state_mut().handle(Action::Right);
+    assert_eq!(h.state().home.sel, 0);
+    assert!((off(&h) + 1.0).abs() < 0.01);
+    snap(&mut h, &dir, "round-first");
+    h.state_mut().handle(Action::LeftTrigger);
+    assert_eq!(h.state().home.sel, n - 5);
+    snap(&mut h, &dir, "round-five");
+    // Few: they end where they end.
+    h.state_mut().games.truncate(4);
+    h.state_mut().home.sel = 0;
+    settle(&mut h, 20);
+    h.state_mut().handle(Action::Left);
+    assert_eq!(h.state().home.sel, 0);
 }

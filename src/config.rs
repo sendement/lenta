@@ -102,6 +102,8 @@ pub struct Config {
     pub orientation: Orientation,
     /// Right to left / bottom to top.
     pub reverse: bool,
+    /// After the last card, the first again.
+    pub looped: bool,
     pub anchor: Anchor,
     pub sort: Sort,
     /// Cards on Home (the ribbon).
@@ -224,6 +226,7 @@ impl Default for Config {
             sidebar_pinned: false,
             orientation: Orientation::Horizontal,
             reverse: false,
+            looped: true,
             anchor: Anchor::Center,
             sort: Sort::Recent,
             shape: Shape::Portrait,

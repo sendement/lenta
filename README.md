@@ -3,7 +3,8 @@
 A gamepad-first game launcher for Linux, written in Rust with egui.
 
 - **Home** — a ribbon of game cards: vertical covers or wide Steam-style
-  capsules, running horizontally or vertically in either direction. Card size,
+  capsules, running horizontally or vertically in either direction. After
+  the last card comes the first again (or not, as set). Card size,
   gap, zoom of the selected card, dimming of the others, 3D tilt (towards the
   middle or all one way), rounding, reflection and glow are all settings, with
   a live preview. The accent is your own colour, a gradient, or taken from the

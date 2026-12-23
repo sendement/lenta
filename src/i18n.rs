@@ -801,6 +801,7 @@ pub fn tr(key: &str) -> &'static str {
         "rtl" => ("Right to left", "Справа налево"),
         "ttb" => ("Top to bottom", "Сверху вниз"),
         "btt" => ("Bottom to top", "Снизу вверх"),
+        "looped" => ("Goes round", "Лента по кругу"),
         "anchor" => ("Selected card", "Выбранная карточка"),
         "anchor_center" => ("In the middle", "По центру"),
         "anchor_start" => ("At the start", "В начале"),
