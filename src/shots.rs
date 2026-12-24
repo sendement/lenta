@@ -2155,6 +2155,72 @@ fn many_tabs() {
     }
 }
 
+/// B leads out of every tab of a game's page, however many there are:
+/// from inside to the tab, from the tab off the page.
+#[test]
+#[ignore]
+fn out_of_every_tab() {
+    use crate::app::Tab;
+    use crate::ui::game_page::INSIDE;
+    let mut h = harness([1280.0, 720.0]);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    // The demo module under four names.
+    let ex = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/modules/demo");
+    let dir = std::env::temp_dir().join(format!("lenta-tabs-{}", std::process::id()));
+    let about = std::fs::read_to_string(ex.join("module.json")).unwrap();
+    for n in 1..=4 {
+        let to = dir.join(format!("demo{n}"));
+        std::fs::create_dir_all(&to).unwrap();
+        for f in std::fs::read_dir(&ex).unwrap().flatten().filter(|f| f.path().is_file()) {
+            std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+        }
+        let mut m: serde_json::Value = serde_json::from_str(&about).unwrap();
+        m["id"] = serde_json::json!(format!("demo{n}"));
+        std::fs::write(to.join("module.json"), m.to_string()).unwrap();
+    }
+    h.state_mut().mods = crate::ui::modules::Mods::load_from(vec![(dir.clone(), false)]);
+    assert_eq!(h.state().mods.list.len(), 4);
+    let key = h
+        .state()
+        .games
+        .iter()
+        .max_by_key(|g| h.state().tabs_of(g).len())
+        .map(|g| g.key.clone())
+        .expect("a game");
+    for grouped in [true, false] {
+        h.state_mut().cfg.group_mod_tabs = grouped;
+        let g = h.state().game_by_key(&key).unwrap().clone();
+        let tabs = h.state().tabs_of(&g);
+        println!("grouped {grouped}: {} tabs", tabs.len());
+        assert!(grouped || tabs.len() > 9, "enough of them to matter");
+        for (i, t) in tabs.iter().enumerate() {
+            h.state_mut().open_game(key.clone());
+            let v = h.state_mut().game.as_mut().unwrap();
+            v.tab = *t;
+            v.focus = i + 1;
+            settle(&mut h, 3);
+            assert_ne!(h.state().game.as_ref().unwrap().focus, INSIDE, "tab {i}");
+            h.state_mut().handle(Action::Down);
+            settle(&mut h, 3);
+            let inside = h.state().game.as_ref().unwrap().focus == INSIDE;
+            assert!(inside || !matches!(t, Tab::Module(_) | Tab::Launch), "tab {i}");
+            if inside {
+                h.state_mut().handle(Action::Back);
+                assert_eq!(h.state().game.as_ref().unwrap().focus, i + 1, "tab {i}");
+            }
+            h.state_mut().handle(Action::Back);
+            assert!(h.state().game.is_none(), "tab {i} ({t:?}) holds");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 #[ignore]
 fn festive() {

@@ -13,8 +13,9 @@ use crate::input::Action;
 use crate::sources::steam::Achievement;
 use crate::store::State;
 
-/// Focus inside the tab's content (the screenshots, the tool list).
-pub const INSIDE: usize = 9;
+/// Focus inside the tab's content (the screenshots, the tool list). Not a
+/// number a tab can have: with 9, B couldn't leave the ninth one.
+pub const INSIDE: usize = usize::MAX;
 const SHOT_COLS: usize = 3;
 /// Clear shader caches, reset the prefix: under the tools.
 const MAINT_ROWS: usize = 2;
