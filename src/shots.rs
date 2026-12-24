@@ -2155,6 +2155,60 @@ fn many_tabs() {
     }
 }
 
+/// The mouse on the ribbon: a click takes a card and a drag turns it, also
+/// after a right click had the game's menu.
+#[test]
+#[ignore]
+fn mouse_after_the_menu() {
+    use egui::{Event, PointerButton, Pos2, pos2};
+    type H = Harness<'static, App>;
+    let mut h = harness_at([1280.0, 720.0], 1.0 / 60.0);
+    for _ in 0..200 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    settle(&mut h, 60);
+    assert!(h.state().games.len() > 4, "games to turn");
+    fn button(h: &mut H, at: Pos2, button: PointerButton, pressed: bool) {
+        h.input_mut().events.extend([
+            Event::PointerMoved(at),
+            Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() },
+        ]);
+        h.step();
+    }
+    let click = |h: &mut H, at: Pos2, b: PointerButton| {
+        button(h, at, b, true);
+        button(h, at, b, false);
+        settle(h, 60);
+    };
+    let beside = pos2(960.0, 260.0);
+    let works = |h: &mut H, when: &str| {
+        let was = h.state().home.sel;
+        click(h, beside, PointerButton::Primary);
+        assert!(h.state().game.is_none());
+        assert_ne!(h.state().home.sel, was, "a click {when}");
+        let was = h.state().home.sel;
+        button(h, beside, PointerButton::Primary, true);
+        for i in 1..=20 {
+            h.input_mut().events.push(Event::PointerMoved(beside - egui::vec2(20.0 * i as f32, 0.0)));
+            h.step();
+        }
+        button(h, beside - egui::vec2(400.0, 0.0), PointerButton::Primary, false);
+        settle(h, 60);
+        assert_ne!(h.state().home.sel, was, "a drag {when}");
+    };
+    works(&mut h, "before any menu");
+    click(&mut h, beside, PointerButton::Secondary);
+    assert!(h.state().menu.is_some(), "the menu");
+    h.state_mut().handle(Action::Back);
+    settle(&mut h, 60);
+    assert!(h.state().menu.is_none());
+    works(&mut h, "after the menu");
+}
+
 /// B leads out of every tab of a game's page, however many there are:
 /// from inside to the tab, from the tab off the page.
 #[test]

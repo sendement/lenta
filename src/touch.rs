@@ -74,6 +74,11 @@ pub fn tick(ctx: &Context, modal: bool) {
         )
     });
     let mut scroll = Vec2::ZERO;
+    // Taken till the frame after it is lifted, no longer: the mouse opens
+    // menus too, and its clicks after that are not a taken finger's.
+    if !down && !f.down {
+        f.claimed = false;
+    }
     if down {
         if !f.down {
             f = Finger {
