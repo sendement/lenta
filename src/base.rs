@@ -255,6 +255,11 @@ pub fn remember<'a>(list: impl Iterator<Item = &'a Game>) {
 /// (Steam's own games) gives way to the one that was found; before the
 /// store has been asked (`asked`) any address does.
 pub fn fill_game(g: &mut Game, e: &Entry, asked: bool) {
+    // The versions before took Valve's test app for a game's own id: its
+    // pictures may be Spacewar's too.
+    if e.store_appid.is_some_and(|id| !crate::sources::emu::names_game(&id)) {
+        return;
+    }
     let guess = |u: &str| {
         let is = |f| matches!(crate::sources::steam::cdn(g.steam_appid.unwrap_or(0), f), Art::Url(c) if c == u);
         ["library_600x900.jpg", "header.jpg", "library_hero.jpg", "logo.png"].into_iter().any(is)
@@ -525,6 +530,15 @@ mod tests {
         let mut g = game(Source::Steam, Arts { landscape: file("/grid"), ..Default::default() });
         fill_game(&mut g, &e, false);
         assert_eq!(g.art.landscape, file("/grid"));
+    }
+
+    /// Kept while Valve's test app passed for the game: none of it is its own.
+    #[test]
+    fn nothing_of_the_test_app() {
+        let e = Entry { title: "T".into(), art: Arts { logo: url("spacewar"), ..Default::default() }, store_appid: Some(480) };
+        let mut g = game(Source::Own, Arts::default());
+        fill_game(&mut g, &e, false);
+        assert_eq!((g.art.logo, g.store_appid), (None, None));
     }
 
     /// After the store was asked: a new address goes before the kept one,

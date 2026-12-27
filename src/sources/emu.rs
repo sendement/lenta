@@ -157,6 +157,14 @@ pub fn save_of(prefix: &Path, appid: u32) -> Option<Save> {
         })
 }
 
+/// Valve's test app, Spacewar: studios leave its id beside their game's exe,
+/// and online fixes play under it. It never names the game itself.
+const TEST_APP: u32 = 480;
+
+pub fn names_game(id: &u32) -> bool {
+    *id > 0 && *id != TEST_APP
+}
+
 /// The Steam app id a game folder names: steam_appid.txt, or an
 /// emulator's settings (AppId=…); the one nearest to the folder.
 pub fn appid_in(dir: &Path) -> Option<u32> {
@@ -170,7 +178,7 @@ pub fn appid_in(dir: &Path) -> Option<u32> {
                 | "cream_api.ini" | "ds.ini" => ini_appid(p),
                 _ => None,
             };
-            id.filter(|&i: &u32| i > 0)
+            id.filter(names_game)
         })
     })
 }
@@ -184,6 +192,7 @@ fn ini_appid(p: &Path) -> Option<u32> {
         (k == "appid" || k == "realappid")
             .then(|| v.trim().parse().ok())
             .flatten()
+            .filter(names_game)
     })
 }
 
@@ -206,7 +215,10 @@ pub fn resolve_as(
     id: Option<u32>,
 ) -> (Option<u32>, Option<Save>) {
     let from_dir = id.or_else(|| dir.and_then(appid_near));
-    let all = prefix.map(saves).unwrap_or_default();
+    let mut all = prefix.map(saves).unwrap_or_default();
+    if id.is_none() {
+        all.retain(|s| names_game(&s.appid));
+    }
     let save = match from_dir {
         Some(id) => all.into_iter().find(|s| s.appid == id),
         None => {
@@ -355,6 +367,13 @@ mod tests {
         std::fs::create_dir_all(&win64).unwrap();
         std::fs::write(t.join("Games/Some/steam_appid.txt"), "4242\n").unwrap();
         assert_eq!(appid_near(&win64), Some(4242));
+        // Valve's test app beside the exe is nobody's id.
+        std::fs::write(win64.join("steam_appid.txt"), "480").unwrap();
+        assert_eq!(appid_near(&win64), Some(4242));
+        let fix = win64.join("OnlineFix.ini");
+        std::fs::write(&fix, "FakeAppId=480\nAppId=480\nRealAppId=77\n").unwrap();
+        assert_eq!(ini_appid(&fix), Some(77));
+        std::fs::remove_file(&fix).unwrap();
         // A game right in Games/ doesn't look at its neighbours.
         let other = t.join("Games/Other");
         std::fs::create_dir_all(&other).unwrap();

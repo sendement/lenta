@@ -55,35 +55,62 @@ pub fn words(s: &str) -> Vec<String> {
 }
 
 /// Steam's id for a title, when the store search finds that very game.
+/// A game may be called otherwise in the English store ("PUKEY GODDESS
+/// SHOT TRICK" is "Drunken Goddess Reflux" there): the search finds it by
+/// any of its names, but tells the one of the language asked.
 pub fn lookup(title: &str) -> Option<u32> {
     let want = words(title);
     if want.is_empty() {
         return None;
     }
+    let found = search(&want, "english")?;
+    if let Some(id) = pick(&want, &found) {
+        return Some(id);
+    }
+    // Something was found, so it is worth asking what it is called here,
+    // and in Japanese, where most such names come from.
+    if found.is_empty() {
+        return None;
+    }
+    [crate::i18n::steam_lang(), "japanese"]
+        .into_iter()
+        .filter(|l| *l != "english")
+        .find_map(|l| {
+            let found = search(&want, l)?;
+            found.iter().find(|(_, w)| *w == want).map(|(id, _)| *id)
+        })
+}
+
+/// The store's hits for these words, named in this language.
+fn search(want: &[String], lang: &str) -> Option<Vec<(u32, Vec<String>)>> {
     let key = want.join(" ");
     let url = format!(
-        "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
+        "https://store.steampowered.com/api/storesearch/?term={}&l={lang}&cc=US",
         urlencode(&key)
     );
-    let body = cached_get(
-        cache_file("match", &format!("{:016x}.json", crate::net::hash(&key))),
-        &url,
-        |b| serde_json::from_slice::<Value>(b).is_ok(),
-    )?;
+    let mut name = format!("{:016x}", crate::net::hash(&key));
+    if lang != "english" {
+        name = format!("{name}-{lang}");
+    }
+    let body = cached_get(cache_file("match", &format!("{name}.json")), &url, |b| {
+        serde_json::from_slice::<Value>(b).is_ok()
+    })?;
     let v: Value = serde_json::from_slice(&body).ok()?;
-    let items = v.get("items")?.as_array()?;
     let named = |it: &Value| {
         Some((
             it.get("id")?.as_u64()? as u32,
             words(it.get("name")?.as_str()?),
         ))
     };
-    let found: Vec<(u32, Vec<String>)> = items.iter().filter_map(named).collect();
-    // The same words; or the first hit holding every word of the title
-    // ("Hades" → "Hades", not "Hades II").
+    Some(v.get("items")?.as_array()?.iter().filter_map(named).collect())
+}
+
+/// The same words; or the first hit holding every word of the title
+/// ("Hades" → "Hades", not "Hades II").
+fn pick(want: &[String], found: &[(u32, Vec<String>)]) -> Option<u32> {
     found
         .iter()
-        .find(|(_, w)| *w == want)
+        .find(|(_, w)| w == want)
         .or_else(|| {
             found
                 .first()
@@ -408,6 +435,7 @@ mod tests {
         assert_eq!(lookup("Hades"), Some(1145360));
         assert_eq!(lookup("Hollow Knight"), Some(367520));
         assert_eq!(lookup("Celeste"), Some(504230));
+        assert_eq!(lookup("PUKEY GODDESS SHOT TRICK"), Some(4150720));
         assert_eq!(lookup("zzqx not a real game title"), None);
     }
 }
