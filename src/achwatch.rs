@@ -282,7 +282,7 @@ mod live {
         let _ = std::fs::remove_dir_all(&t);
         std::fs::create_dir_all(t.join("drive_c/users/steamuser")).unwrap();
         let appid = 4115450;
-        let files = crate::sources::emu::candidates(&t, appid);
+        let files = crate::sources::emu::candidates(&t, None, appid);
         let items = Arc::new(Mutex::new(vec![Item {
             key: "own:test".into(),
             title: "Phantom Blade Zero".into(),

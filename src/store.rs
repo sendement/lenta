@@ -59,6 +59,7 @@ pub struct Want {
     own_id: Option<u32>,
     emu: Option<emu::Save>,
     prefix: Option<std::path::PathBuf>,
+    dir: Option<std::path::PathBuf>,
 }
 
 impl Want {
@@ -70,6 +71,7 @@ impl Want {
                 .flatten(),
             emu: g.emu.clone(),
             prefix: g.prefix.clone(),
+            dir: g.install_dir.clone(),
         }
     }
 
@@ -84,7 +86,7 @@ impl Want {
         let own_id = self.own_id;
         let emu = self
             .emu
-            .or_else(|| emu::save_of(self.prefix.as_deref()?, own_id?));
+            .or_else(|| emu::save_of(self.prefix.as_deref()?, self.dir.as_deref(), own_id?));
         match (self.steam_id, emu) {
             (Some(id), _) => steam::achievements(id, lang).map(|mut l| {
                 if !rarity {

@@ -716,7 +716,7 @@ pub fn games() -> Vec<Game> {
             let (appid, emu) = if installed {
                 let (id, save) =
                     crate::sources::emu::resolve_as(Some(&p.prefix), dir.as_deref(), p.steam_id);
-                let save = save.or_else(|| crate::sources::emu::save_of(&p.prefix, id?));
+                let save = save.or_else(|| crate::sources::emu::save_of(&p.prefix, dir.as_deref(), id?));
                 (id, save)
             } else {
                 (p.steam_id, None)

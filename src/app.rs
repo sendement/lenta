@@ -576,7 +576,7 @@ impl App {
                         if g.source == Source::Own
                             && let Some(p) = &g.prefix
                         {
-                            files.extend(crate::sources::emu::candidates(p, appid));
+                            files.extend(crate::sources::emu::candidates(p, g.install_dir.as_deref(), appid));
                         }
                         (!files.is_empty()).then(|| crate::achwatch::Item {
                             key: g.key.clone(),

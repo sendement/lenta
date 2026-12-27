@@ -41,6 +41,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.14.4" date="2026-12-28">
+      <description>
+        <p>Fixed: achievements are also seen when the game's Steam emulator is set to keep them beside the game or in a folder of its own.</p>
+      </description>
+    </release>
     <release version="0.14.3" date="2026-12-28">
       <description>
         <p>Fixed: games whose folder names Valve's test app, and games called otherwise in the English store, now get their own description, pictures and achievements.</p>
