@@ -1,6 +1,6 @@
 //! Lenta closed while a game is on (by hand, or by a shell that has no use
-//! for a launcher on a desktop): achievements are still told and the time
-//! still counted, by a process without a window (`lenta --aside <json>`).
+//! for a launcher on a desktop): achievements are still told, the time still
+//! counted and the saves still copied, by a process without a window (`lenta --aside <json>`).
 //! It goes with the game, or as soon as a Lenta with a window is back.
 
 use std::collections::HashMap;
@@ -19,6 +19,8 @@ pub struct Left {
     pub watch: Vec<crate::running::Watch>,
     pub items: Vec<crate::achwatch::Item>,
     pub games: HashMap<String, crate::journal::Info>,
+    #[serde(default)]
+    pub saves: HashMap<String, crate::saves::What>,
 }
 
 /// A game just started may take this long to be seen running.
@@ -123,13 +125,26 @@ pub fn run(left: Left) {
         Arc::new(Mutex::new(left.games)),
         running.clone(),
         Arc::new(Mutex::new(crate::journal::load())),
-        |_| {},
+        {
+            let saves = left.saves.clone();
+            move |s| to_hub(saves.get(&s.key))
+        },
     );
+    if !left.saves.is_empty() {
+        let (saves, on) = (left.saves, running.clone());
+        let cfg = crate::config::Config::load();
+        crate::saves::copies(
+            move || (cfg.saves_every, cfg.saves_keep as usize),
+            move |k| saves.get(k).cloned(),
+            move || on.lock().map(|s| s.running.clone()).unwrap_or_default(),
+        );
+    }
     let mut seen: Option<Instant> = None;
     loop {
         std::thread::sleep(Duration::from_secs(1));
         // A window is back.
         if !lock(&window, libc::LOCK_EX) {
+            std::mem::forget(crate::saves::rest());
             return;
         }
         lock(&window, libc::LOCK_UN);
@@ -143,8 +158,22 @@ pub fn run(left: Left) {
         if over {
             // What was earned may be asked of the network.
             std::thread::sleep(Duration::from_secs(5));
+            std::mem::forget(crate::saves::rest());
             return;
         }
+    }
+}
+
+/// A session is over: its saves to the hub, as the window does it (where
+/// they are, if that isn't known, is asked by the window another time).
+fn to_hub(w: Option<&crate::saves::What>) {
+    let Some(w) = w.filter(|_| crate::hub::active()) else {
+        return;
+    };
+    // What was closed may still be writing.
+    std::thread::sleep(Duration::from_secs(2));
+    if let Err(e) = crate::saves::after(w) {
+        eprintln!("lenta: saves of {}: {e}", w.title);
     }
 }
 
@@ -183,6 +212,7 @@ mod tests {
                 files: vec!["/s/achievements.json".into()],
             }],
             games: Default::default(),
+            saves: Default::default(),
         };
         let back: Left = serde_json::from_str(&serde_json::to_string(&left).unwrap()).unwrap();
         assert_eq!(back.items, left.items);

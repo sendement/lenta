@@ -33,7 +33,7 @@ const KEEP: usize = 5;
 const MOST: u64 = 1 << 30;
 
 /// The game, as far as its saves go.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct What {
     pub id: String,
     pub title: String,
@@ -1276,6 +1276,29 @@ impl Turns {
 /// Copies by the clock, for as long as Lenta runs. Its own thread: a window
 /// under a game may not be drawn at all.
 pub fn watch(clock: std::sync::Arc<Mutex<Clock>>, running: impl Fn() -> HashSet<String> + Send + 'static) {
+    let of = clock.clone();
+    copies(
+        move || clock.lock().map_or((0, 20), |c| (c.every, c.keep)),
+        move |k| {
+            let g = of.lock().ok()?.games.iter().find(|g| g.key == k).cloned()?;
+            What::of(&g)
+        },
+        running,
+    );
+}
+
+/// The one being made is done, and no more are begun: before the process
+/// goes.
+pub fn rest() -> impl Drop {
+    BUSY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `set`: every so many minutes (0: none), how many stay.
+pub fn copies(
+    set: impl Fn() -> (u32, usize) + Send + 'static,
+    what: impl Fn(&str) -> Option<What> + Send + 'static,
+    running: impl Fn() -> HashSet<String> + Send + 'static,
+) {
     std::thread::spawn(move || {
         let start = std::time::Instant::now();
         let mut turns = Turns::default();
@@ -1285,12 +1308,8 @@ pub fn watch(clock: std::sync::Arc<Mutex<Clock>>, running: impl Fn() -> HashSet<
             if on.is_empty() && turns.0.is_empty() {
                 continue;
             }
-            let (every, keep) = clock.lock().map_or((0, 20), |c| (c.every, c.keep));
-            let what = |k: &str| {
-                let g = clock.lock().ok()?.games.iter().find(|g| g.key == k).cloned()?;
-                What::of(&g)
-            };
-            let due = turns.due(start.elapsed(), &on, what, |w| state(w).every.unwrap_or(every));
+            let (every, keep) = set();
+            let due = turns.due(start.elapsed(), &on, &what, |w| state(w).every.unwrap_or(every));
             for (k, w) in due {
                 match copy(&w, "", keep) {
                     Ok(_) => turns.done(&k, start.elapsed()),

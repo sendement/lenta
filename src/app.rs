@@ -1733,7 +1733,15 @@ impl App {
         let watch = self.watch.lock().map(|w| w.clone()).unwrap_or_default();
         let items = self.ach_watch.lock().map(|w| w.clone()).unwrap_or_default();
         let games = self.journal_games.lock().map(|g| g.clone()).unwrap_or_default();
+        let saves = on
+            .iter()
+            .filter_map(|k| {
+                let g = self.games.iter().find(|g| &g.key == k)?;
+                Some((k.clone(), crate::saves::What::of(g)?))
+            })
+            .collect();
         crate::aside::Left {
+            saves,
             watch: watch.into_iter().filter(|w| on.contains(&w.key)).collect(),
             items: items.into_iter().filter(|i| on.contains(&i.key)).collect(),
             games: games.into_iter().filter(|(k, _)| on.contains(k)).collect(),
