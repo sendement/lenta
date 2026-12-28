@@ -66,7 +66,7 @@ impl Session {
 }
 
 /// What the journal needs to know of a game.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Info {
     pub title: String,
     pub appid: Option<u32>,

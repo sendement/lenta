@@ -1716,7 +1716,36 @@ fn lift(c: Color32) -> Color32 {
     crate::images::from_hsv(h, s.max(0.5), 0.92)
 }
 
+impl App {
+    /// What of the games on (or just started) has to be watched on once
+    /// the window is gone.
+    fn left(&self) -> crate::aside::Left {
+        let mut on = self
+            .running
+            .lock()
+            .map(|s| s.running.clone())
+            .unwrap_or_default();
+        if let Some((k, t)) = &self.launching
+            && t.elapsed().as_secs() < 120
+        {
+            on.insert(k.clone());
+        }
+        let watch = self.watch.lock().map(|w| w.clone()).unwrap_or_default();
+        let items = self.ach_watch.lock().map(|w| w.clone()).unwrap_or_default();
+        let games = self.journal_games.lock().map(|g| g.clone()).unwrap_or_default();
+        crate::aside::Left {
+            watch: watch.into_iter().filter(|w| on.contains(&w.key)).collect(),
+            items: items.into_iter().filter(|i| on.contains(&i.key)).collect(),
+            games: games.into_iter().filter(|(k, _)| on.contains(k)).collect(),
+        }
+    }
+}
+
 impl eframe::App for App {
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        crate::aside::leave(&self.left());
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.frame_pacing();
         self.fit_scale(&ui.ctx().clone(), frame);

@@ -41,6 +41,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.14.5" date="2026-12-29">
+      <description>
+        <p>Fixed: with Lenta closed while a game runs, its achievements are still announced and the time played still counted.</p>
+      </description>
+    </release>
     <release version="0.14.4" date="2026-12-28">
       <description>
         <p>Fixed: achievements are also seen when the game's Steam emulator is set to keep them beside the game or in a folder of its own.</p>

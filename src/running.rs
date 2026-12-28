@@ -47,7 +47,7 @@ pub struct Status {
 }
 
 /// What the watcher needs to know of a game.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Watch {
     pub key: String,
     pub appid: Option<u32>,

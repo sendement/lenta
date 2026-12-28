@@ -51,7 +51,7 @@ pub struct Store {
 }
 
 /// What a game's achievements are read from.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Want {
     steam_id: Option<u32>,
     /// An own program with a known id: its save may have shown up since

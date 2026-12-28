@@ -3,6 +3,7 @@
 mod account;
 mod achwatch;
 mod app;
+mod aside;
 mod banner;
 mod base;
 mod calm;
@@ -74,6 +75,18 @@ fn main() -> eframe::Result {
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default();
         std::process::exit(banner::run(card));
+    }
+    // Lenta was closed with a game on: what it watched, watched on without
+    // a window (it starts this itself): --aside JSON.
+    if std::env::args().nth(1).as_deref() == Some("--aside") {
+        let left = std::env::args()
+            .nth(2)
+            .and_then(|j| serde_json::from_str(&j).ok());
+        if let Some(left) = left {
+            i18n::set(config::Config::load().lang);
+            aside::run(left);
+        }
+        return Ok(());
     }
     // What it sees, without a window (for bug reports, and checking the
     // Flatpak build): --diagnose.
@@ -215,6 +228,8 @@ fn main() -> eframe::Result {
         );
         return Ok(());
     }
+    // Whoever watches in our place hears of us by this.
+    let _here = aside::here();
     let cfg = config::Config::load();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
