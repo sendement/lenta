@@ -55,6 +55,19 @@ pub fn fix_env() {
     unsafe { std::env::set_var("XDG_DATA_DIRS", dirs) };
 }
 
+/// This program, to be started again. Replaced by an update while it runs,
+/// it is known as "… (deleted)": the new one is in its place then.
+pub fn me() -> Option<PathBuf> {
+    std::env::current_exe().ok().map(in_place)
+}
+
+fn in_place(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(s) if !p.exists() => s.into(),
+        _ => p,
+    }
+}
+
 /// Pads that programs are to leave alone, "0xvendor/0xproduct,…" (SDL).
 pub const HIDDEN_PADS: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
 
@@ -149,6 +162,13 @@ pub fn has_program(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replaced_while_running() {
+        let is = |p: &str| super::in_place(p.into());
+        assert_eq!(is("/usr/bin/lenta (deleted)"), std::path::Path::new("/usr/bin/lenta"));
+        assert_eq!(is("/usr/bin/lenta"), std::path::Path::new("/usr/bin/lenta"));
+    }
+
     use super::host_arg;
 
     #[test]

@@ -86,7 +86,7 @@ pub fn leave(left: &Left) {
         c.args(["--host", "flatpak", "run", "--command=lenta", &id]);
         c
     } else {
-        let Ok(exe) = std::env::current_exe() else {
+        let Some(exe) = crate::sandbox::me() else {
             return;
         };
         Command::new(exe)

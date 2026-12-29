@@ -202,7 +202,7 @@ pub fn preview() {
 
 /// Lenta's banner in a process of its own; false when it couldn't show.
 fn show_banner(card: &crate::banner::Card) -> bool {
-    let Ok(exe) = std::env::current_exe() else {
+    let Some(exe) = crate::sandbox::me() else {
         return false;
     };
     let Ok(json) = serde_json::to_string(card) else {
