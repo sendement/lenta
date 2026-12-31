@@ -4070,3 +4070,39 @@ fn newcomer() {
     h.state_mut().handle(Action::Accept);
     assert!(h.state().page == Page::Settings && h.state().set.tab == crate::ui::settings::GAMES);
 }
+
+/// A game added while the lists were being read shows all the same (the
+/// first look had passed its place before it was there).
+#[test]
+#[ignore]
+fn added_during_a_scan() {
+    let tmp = std::env::temp_dir().join(format!("lenta-added-{}", std::process::id()));
+    std::fs::create_dir_all(tmp.join("data")).unwrap();
+    let exe = tmp.join("Added Game.exe");
+    std::fs::write(&exe, b"MZ").unwrap();
+    unsafe { std::env::set_var("LENTA_DATA", tmp.join("data")) };
+    let mut h = harness([1600.0, 900.0]);
+    let wait = |h: &mut Harness<'static, App>| {
+        for _ in 0..400 {
+            h.step();
+            if !h.state().scanning {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        panic!("still looking");
+    };
+    wait(&mut h);
+    let there = |h: &Harness<'static, App>| h.state().games.iter().any(|g| g.title == "Added Game");
+    h.state_mut().rescan();
+    // It has read the programs by now; nothing of it is taken yet.
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let mut s = crate::progs::Store::default();
+    s.add_program(crate::progs::Program { title: "Added Game".into(), exe, prefix: tmp.join("pfx"), ..Default::default() });
+    std::fs::write(tmp.join("data/programs.json"), serde_json::to_vec(&s).unwrap()).unwrap();
+    assert!(h.state().scanning && !there(&h));
+    h.state_mut().rescan();
+    wait(&mut h);
+    assert!(there(&h), "not in the list");
+    std::fs::remove_dir_all(tmp).unwrap();
+}

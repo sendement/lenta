@@ -257,6 +257,9 @@ pub struct App {
     pub versions: crate::ui::versions::Versions,
     pub apps: Vec<desktop::App>,
     pub scanning: bool,
+    /// Asked for while one was under way: it may have read the lists before
+    /// what changed.
+    scan_again: bool,
     scan_tx: Sender<Scan>,
     scan_rx: Receiver<Scan>,
     last_scan: Instant,
@@ -415,6 +418,7 @@ impl App {
             hubtab: Default::default(),
             apps: Vec::new(),
             scanning: false,
+            scan_again: false,
             scan_tx,
             scan_rx,
             last_scan: Instant::now(),
@@ -467,6 +471,7 @@ impl App {
 
     pub fn rescan(&mut self) {
         if self.scanning {
+            self.scan_again = true;
             return;
         }
         self.scanning = true;
@@ -658,6 +663,9 @@ impl App {
                 self.hub_exchange();
                 if self.hubtab.list.is_some() {
                     self.hub_look();
+                }
+                if std::mem::take(&mut self.scan_again) {
+                    self.rescan();
                 }
             }
         }
