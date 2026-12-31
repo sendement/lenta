@@ -11,7 +11,11 @@ use crate::shelf::{self, Copy};
 use crate::ui::choose::Row;
 
 fn row(c: &Copy) -> Row {
-    let part = if c.whole { String::new() } else { format!("  ·  {}", tr("gh_part")) };
+    let part = match (c.whole, &c.pack) {
+        (false, _) => format!("  ·  {}", tr("gh_part")),
+        (_, Some(_)) => format!("  ·  {}", tr("gh_packed")),
+        _ => String::new(),
+    };
     Row::new(
         c.title.clone(),
         format!("{}  ·  {}  ·  {}{part}", human(c.bytes), c.device_name, crate::game::date_time(c.time)),
@@ -138,7 +142,7 @@ impl App {
         });
     }
 
-    /// The Own tab's tile: all there are.
+    /// The Own tab's tile, while there is no hub.
     pub fn shelf_all(&mut self) {
         if self.shelf_no_hub() {
             return;
@@ -171,7 +175,18 @@ impl App {
         ];
         rows[0].on = c.whole;
         rows[1].on = c.whole;
+        // Here already: its page first.
+        let here = self.hub_here(&crate::hub::game_id(None, &c.title));
+        let more = here.is_some() as usize;
+        if more == 1 {
+            rows.insert(0, Row::new(tr("gh_page"), tr("hb_here")));
+        }
         self.choose(c.title.clone(), row(&c).sub, rows, move |app, i| {
+            if let (Some(k), 0) = (&here, i) {
+                app.open_game(k.clone());
+                return;
+            }
+            let i = i - more;
             if i < 2 {
                 app.shelf_take(c, i == 1);
                 return;
@@ -180,6 +195,7 @@ impl App {
             app.ask(format!("{}: «{}»?", tr("gh_drop"), c.title), lines, tr("mg_uninstall"), move |app| {
                 app.saves_job(move || shelf::drop_copy(&c), |app, r| {
                     app.toast(r.map_or_else(|e| e, |()| tr("gh_dropped").to_string()));
+                    app.hub_look();
                 });
             });
         });

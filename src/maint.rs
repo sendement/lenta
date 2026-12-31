@@ -247,7 +247,9 @@ pub fn trash(p: &Path) -> Result<PathBuf, String> {
 
 pub fn human(b: u64) -> String {
     let b = b as f64;
-    if b >= 1e9 {
+    if b >= 1e12 {
+        format!("{:.1} {}", b / 1e12, crate::i18n::tr("tb"))
+    } else if b >= 1e9 {
         format!("{:.1} {}", b / 1e9, crate::i18n::tr("gb"))
     } else if b >= 1e6 {
         format!("{:.0} {}", b / 1e6, crate::i18n::tr("mb"))

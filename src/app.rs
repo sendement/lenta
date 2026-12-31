@@ -230,6 +230,8 @@ pub struct App {
     /// Play pressed: the game and when (until it shows up running).
     pub launching: Option<(String, Instant)>,
     pub saves: crate::ui::saves::Saves,
+    /// The library's Hub tab.
+    pub hubtab: crate::ui::hubtab::HubTab,
     /// The Proton page.
     pub proton: crate::ui::proton::ProtonPage,
     /// A question before an action that can't be undone.
@@ -410,6 +412,7 @@ impl App {
             swipe: (0.0, false, 0.0),
             launching: None,
             saves: Default::default(),
+            hubtab: Default::default(),
             apps: Vec::new(),
             scanning: false,
             scan_tx,
@@ -653,6 +656,9 @@ impl App {
             if s_last {
                 self.port_next();
                 self.hub_exchange();
+                if self.hubtab.list.is_some() {
+                    self.hub_look();
+                }
             }
         }
     }

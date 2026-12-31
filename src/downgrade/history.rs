@@ -41,7 +41,8 @@ impl Src {
             Src::Cache => "src_cache",
             Src::Download => "src_download",
             Src::Manual => "src_manual",
-            Src::SteamDb => "SteamDB",
+            // (A name: the same in any language.)
+            Src::SteamDb => return "SteamDB",
         })
     }
 }

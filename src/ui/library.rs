@@ -2,6 +2,8 @@
 //! for each, shelves down the left: all, installed, favourites,
 //! collections, third-party, soundtracks (those it has). Collections show
 //! as cards of fanned covers; one opened shows its games under its name.
+//! The hub's games have a tab of their own once there is a hub
+//! (hubtab.rs).
 //! The last tab holds the launcher's own collections across launchers
 //! (plain and dynamic): games go in by dragging a card onto the panel
 //! that comes up on the left, or from the context menu (Y).
@@ -31,12 +33,18 @@ pub enum Shelf {
     MyAll,
     MyPlain,
     MyDynamic,
+    /// The hub's games: all, those not on this device, those that are.
+    HubAll,
+    HubAway,
+    HubHere,
 }
 
 /// A tab on top: a launcher, or the launcher's own collections.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LibTab {
     Launcher(Source),
+    /// The games in the hub's folder (hubtab.rs).
+    Hub,
     Mine,
 }
 
@@ -52,6 +60,9 @@ impl Shelf {
             Shelf::MyAll => "all",
             Shelf::MyPlain => "coll_plain_pl",
             Shelf::MyDynamic => "coll_dynamic_pl",
+            Shelf::HubAll => "all",
+            Shelf::HubAway => "hb_away",
+            Shelf::HubHere => "hb_here",
         }
     }
 }
@@ -90,6 +101,9 @@ enum Item<'a> {
     AddProgram,
     Prefixes,
     FromHub,
+    /// The hub's: put a game in, one that is there (its id).
+    Put,
+    Hub(String),
 }
 
 /// A tile as the grid draws it (owned).
@@ -101,6 +115,16 @@ enum Tile {
     AddProgram,
     Prefixes,
     FromHub,
+    Put,
+    Hub(Box<HubCard>),
+}
+
+/// A game in the hub, as its card shows it.
+struct HubCard {
+    game: Game,
+    sub: String,
+    here: bool,
+    whole: bool,
 }
 
 /// A collection card's look: name, count, up to three covers, dynamic.
@@ -124,7 +148,43 @@ fn sorted(mut v: Vec<&Game>) -> Vec<&Game> {
     v
 }
 
+/// A few words in a card's lower corner.
+fn corner_mark(p: &egui::Painter, b: Rect, text: &str) {
+    let mark = p.layout(
+        text.to_string(),
+        FontId::proportional(12.0),
+        Color32::WHITE,
+        (b.width() - 32.0).max(40.0),
+    );
+    let mr = Rect::from_min_size(
+        pos2(b.left() + 8.0, b.bottom() - 8.0 - mark.size().y - 8.0),
+        mark.size() + vec2(16.0, 8.0),
+    );
+    p.rect_filled(mr, 11.0, Color32::from_black_alpha(170));
+    p.galley(mr.min + vec2(8.0, 4.0), mark, Color32::WHITE);
+}
+
 impl App {
+    /// A card of the hub's tab.
+    fn hub_tile(&self, id: &str) -> Tile {
+        let l = self.hub_entries(Shelf::HubAll);
+        let Some(e) = l.iter().find(|e| e.id == id) else { return Tile::Put };
+        // Lit whether it is installed or not: here that is nothing amiss.
+        let mut game = e.card.clone();
+        game.installed = true;
+        game.title = e.copies[0].title.clone();
+        let from: std::collections::BTreeMap<_, _> =
+            e.copies.iter().map(|c| (&c.device, &c.device_name)).collect();
+        // (One device may have put it there both as a folder and in a prefix.)
+        let whose = from.into_values().cloned().collect::<Vec<_>>().join(", ");
+        Tile::Hub(Box::new(HubCard {
+            game,
+            sub: format!("{}  ·  {whose}", crate::maint::human(e.bytes())),
+            here: e.here.is_some(),
+            whole: e.whole(),
+        }))
+    }
+
     /// Everything of a launcher the library shows.
     fn pool(&self, src: Source) -> Vec<&Game> {
         self.games
@@ -147,11 +207,12 @@ impl App {
             .collect()
     }
 
-    /// The tabs on top: the launchers, then the own collections.
+    /// The tabs on top: the launchers, the hub, then the own collections.
     pub fn lib_tabs(&self) -> Vec<LibTab> {
         self.lib_sources()
             .into_iter()
             .map(LibTab::Launcher)
+            .chain(crate::hub::active().then_some(LibTab::Hub))
             .chain([LibTab::Mine])
             .collect()
     }
@@ -165,7 +226,7 @@ impl App {
     pub(crate) fn lib_source(&self) -> Option<Source> {
         match self.lib_tab() {
             LibTab::Launcher(s) => Some(s),
-            LibTab::Mine => None,
+            LibTab::Hub | LibTab::Mine => None,
         }
     }
 
@@ -402,7 +463,13 @@ impl App {
                     Vec::new()
                 }
             }
-            Shelf::Collections | Shelf::MyAll | Shelf::MyPlain | Shelf::MyDynamic => Vec::new(),
+            Shelf::Collections
+            | Shelf::MyAll
+            | Shelf::MyPlain
+            | Shelf::MyDynamic
+            | Shelf::HubAll
+            | Shelf::HubAway
+            | Shelf::HubHere => Vec::new(),
         })
     }
 
@@ -410,6 +477,14 @@ impl App {
     fn shelves_of(&self, tab: LibTab) -> Vec<Shelf> {
         let src = match tab {
             LibTab::Launcher(s) => s,
+            LibTab::Hub => {
+                let (all, away) = (self.hub_entries(Shelf::HubAll).len(), self.hub_entries(Shelf::HubAway).len());
+                let mut v = vec![Shelf::HubAll];
+                if away > 0 && away < all {
+                    v.extend([Shelf::HubAway, Shelf::HubHere]);
+                }
+                return v;
+            }
             LibTab::Mine => {
                 let mut v = vec![Shelf::MyAll];
                 if self.colls.list.iter().any(|c| !c.dynamic()) {
@@ -455,6 +530,14 @@ impl App {
         let (tab, shelf) = self.lib_shelf();
         let src = match tab {
             LibTab::Launcher(s) => s,
+            LibTab::Hub => {
+                let put = shelf == Shelf::HubAll && matches!(self.hubtab.list, Some(Ok(_)));
+                return put
+                    .then_some(Item::Put)
+                    .into_iter()
+                    .chain(self.hub_entries(shelf).into_iter().map(|e| Item::Hub(e.id.clone())))
+                    .collect();
+            }
             LibTab::Mine => {
                 if let Some(c) = self.libv.my_open.and_then(|id| self.colls.get(id)) {
                     return self.coll_games(c).into_iter().map(Item::Game).collect();
@@ -482,8 +565,11 @@ impl App {
         }
         let games = self.shelf_games(src, shelf).into_iter().map(Item::Game);
         if src == Source::Own && shelf == Shelf::All {
-            return [Item::AddProgram, Item::Prefixes, Item::FromHub]
+            // (The hub has a tab once there is one.)
+            let from = (!crate::hub::active()).then_some(Item::FromHub);
+            return [Item::AddProgram, Item::Prefixes]
                 .into_iter()
+                .chain(from)
                 .chain(games)
                 .collect();
         }
@@ -524,6 +610,15 @@ impl App {
             }
             Some(Item::FromHub) => {
                 self.shelf_all();
+                return;
+            }
+            Some(Item::Put) => {
+                self.hub_put();
+                return;
+            }
+            Some(Item::Hub(id)) => {
+                let id = id.clone();
+                self.hub_open(&id, play);
                 return;
             }
             None => None,
@@ -576,6 +671,11 @@ impl App {
             Action::Select => self.lib_accept(true),
             // Back: out of a collection, else to the shelves.
             Action::Actions => {
+                if let Some(Item::Hub(id)) = self.lib_items().get(self.lib.sel) {
+                    let id = id.clone();
+                    self.hub_open(&id, false);
+                    return false;
+                }
                 let what = match self.lib_items().get(self.lib.sel) {
                     Some(Item::Game(g)) => Some(crate::ui::menu::MenuFor::Game(g.key.clone())),
                     Some(Item::My(id)) => Some(crate::ui::menu::MenuFor::Coll(*id)),
@@ -619,10 +719,18 @@ impl App {
         // The launchers on top, the own collections last.
         let tabs = self.lib_tabs();
         self.lib.filter = self.lib.filter.min(tabs.len() - 1);
+        if tabs.contains(&LibTab::Hub) {
+            let shown = tabs[self.lib.filter] == LibTab::Hub;
+            self.hub_watch(shown);
+        }
         let labels: Vec<String> = tabs
             .iter()
             .map(|t| match t {
                 LibTab::Launcher(s) => format!("{} · {}", s.name(), self.pool(*s).len()),
+                LibTab::Hub => match &self.hubtab.list {
+                    Some(Ok(l)) => format!("{} · {}", tr("hb_tab"), l.len()),
+                    _ => tr("hb_tab").to_string(),
+                },
                 LibTab::Mine => format!("{} · {}", tr("my_colls"), self.colls.list.len()),
             })
             .collect();
@@ -635,7 +743,7 @@ impl App {
             self.lib.filter,
             &|i| match tabs[i] {
                 LibTab::Launcher(s) => widgets::source_colors(s),
-                LibTab::Mine => accent,
+                LibTab::Hub | LibTab::Mine => accent,
             },
         ) {
             self.lib.filter = i;
@@ -652,6 +760,7 @@ impl App {
         for (i, s) in shelves.iter().enumerate() {
             let count = match (tab, s) {
                 (LibTab::Mine, _) => self.my_ids(*s).len(),
+                (LibTab::Hub, _) => self.hub_entries(*s).len(),
                 (LibTab::Launcher(src), Shelf::Collections) => self.collections(src).len(),
                 (LibTab::Launcher(src), _) => self.shelf_games(src, *s).len(),
             };
@@ -694,6 +803,27 @@ impl App {
                 self.reset_grid();
             }
         }
+        // How much the hub holds, and the room left there.
+        if tab == LibTab::Hub
+            && let Some(Ok(l)) = &self.hubtab.list
+        {
+            let used: u64 = l.iter().map(crate::ui::hubtab::Entry::bytes).sum();
+            let lines = [
+                (used > 0).then(|| format!("{}: {}", tr("hb_size"), crate::maint::human(used))),
+                self.hubtab.free.map(|b| format!("{}: {}", tr("hb_free"), crate::maint::human(b))),
+            ];
+            y += 12.0;
+            for line in lines.into_iter().flatten() {
+                p.text(
+                    pos2(rect.left() + 16.0, y),
+                    Align2::LEFT_TOP,
+                    line,
+                    FontId::proportional(14.0),
+                    Color32::from_gray(150),
+                );
+                y += 22.0;
+            }
+        }
         // The grid on the right; an open collection's name above it.
         let mut top = rect.top() + 116.0;
         let shelf = shelves[self.libv.shelf];
@@ -710,7 +840,7 @@ impl App {
                 .into_iter()
                 .map(|c| summary(c.name, sorted(c.games), false))
                 .collect(),
-            LibTab::Mine => Vec::new(),
+            LibTab::Hub | LibTab::Mine => Vec::new(),
         };
         let my_colls: Vec<(u64, Summary)> = match tab {
             LibTab::Mine => self
@@ -724,7 +854,7 @@ impl App {
                     )
                 })
                 .collect(),
-            LibTab::Launcher(_) => Vec::new(),
+            LibTab::Launcher(_) | LibTab::Hub => Vec::new(),
         };
         let opened: Option<(String, usize, Option<u64>)> = match tab {
             LibTab::Launcher(_) if shelf == Shelf::Collections => self
@@ -796,7 +926,8 @@ impl App {
                 Shape::Landscape => vec2(260.0, 260.0 * 215.0 / 460.0),
             }
         };
-        let title_h = 30.0;
+        // (The hub's have a line more under them: how big, whose.)
+        let title_h = if tab == LibTab::Hub { 48.0 } else { 30.0 };
         let lay = Layout::new(
             view.shrink2(vec2(20.0, 0.0)).translate(vec2(0.0, 20.0)),
             cell + vec2(0.0, title_h),
@@ -814,6 +945,8 @@ impl App {
                 Item::AddProgram => Tile::AddProgram,
                 Item::Prefixes => Tile::Prefixes,
                 Item::FromHub => Tile::FromHub,
+                Item::Put => Tile::Put,
+                Item::Hub(id) => self.hub_tile(&id),
             })
             .collect();
 
@@ -834,6 +967,24 @@ impl App {
                 view.width() - 80.0,
             );
             p.galley(view.min + vec2(28.0, 30.0), note, Color32::WHITE);
+        }
+        // The hub away, being looked at, or empty.
+        let note = match (&self.hubtab.list, tab) {
+            (_, LibTab::Launcher(_) | LibTab::Mine) => None,
+            (None, _) => Some((tr("hb_looking").to_string(), 0.0)),
+            (Some(Err(e)), _) if e == tr("hub_away") => Some((tr("hb_unplugged").to_string(), 0.0)),
+            (Some(Err(e)), _) => Some((format!("{}: {e}", tr("hb_tab")), 0.0)),
+            (Some(Ok(l)), _) if l.is_empty() => Some((tr("hb_none").to_string(), lay.rect(0, 0.0).right() - view.left())),
+            _ => None,
+        };
+        if let Some((text, right)) = note {
+            let g = p.layout(
+                text,
+                FontId::proportional(17.0),
+                Color32::from_gray(160),
+                (view.width() - 80.0 - right).min(560.0),
+            );
+            p.galley(view.min + vec2(28.0 + right, 30.0), g, Color32::WHITE);
         }
         for (i, it) in items.iter().enumerate() {
             let cell_r = lay.rect(i, self.lib.scroll);
@@ -922,10 +1073,46 @@ impl App {
                     true,
                     true,
                 ),
+                Tile::Put => self.draw_new_tile(
+                    &p,
+                    r,
+                    selected,
+                    resp.hovered(),
+                    (c1, c2),
+                    pulse,
+                    "hb_put",
+                    false,
+                    true,
+                ),
+                Tile::Hub(c) => {
+                    self.draw_game_tile(&p, r, &c.game, selected, resp.hovered(), pulse);
+                    let mark = match (c.here, c.whole) {
+                        (_, false) => Some("gh_part"),
+                        (true, _) => Some("hb_here"),
+                        _ => None,
+                    };
+                    if let Some(m) = mark {
+                        corner_mark(&p, r, tr(m));
+                    }
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        c.sub.clone(),
+                        FontId::proportional(12.0),
+                        Color32::from_gray(140),
+                    );
+                    job.wrap.max_width = cell.x;
+                    job.wrap.max_rows = 1;
+                    let one = p.fonts_mut(|f| f.layout_job(job));
+                    p.galley(pos2(r.center().x - one.size().x / 2.0, r.bottom() + 27.0), one, Color32::WHITE);
+                }
             }
-            if let Tile::Game(g) = it {
+            let named = match it {
+                Tile::Game(g) => Some(&g.title),
+                Tile::Hub(c) => Some(&c.game.title),
+                _ => None,
+            };
+            if let Some(name) = named {
                 let mut job = egui::text::LayoutJob::simple_singleline(
-                    g.title.clone(),
+                    name.clone(),
                     FontId::proportional(14.0),
                     Color32::from_gray(if selected { 255 } else { 190 }),
                 );
@@ -1216,18 +1403,7 @@ impl App {
             None,
         );
         if !g.installed {
-            let b = pose.bounds();
-            let mark = p.layout_no_wrap(
-                tr("not_installed_one").to_string(),
-                FontId::proportional(12.0),
-                Color32::WHITE,
-            );
-            let mr = Rect::from_min_size(
-                pos2(b.left() + 8.0, b.bottom() - 8.0 - mark.size().y - 8.0),
-                mark.size() + vec2(16.0, 8.0),
-            );
-            p.rect_filled(mr, mr.height() / 2.0, Color32::from_black_alpha(170));
-            p.galley(mr.min + vec2(8.0, 4.0), mark, Color32::WHITE);
+            corner_mark(p, pose.bounds(), tr("not_installed_one"));
         }
         if !has_art {
             ribbon::title_on(p, &mut self.images, g, pose.bounds(), 1.0);

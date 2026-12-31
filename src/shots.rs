@@ -2856,6 +2856,143 @@ fn hub_meets() {
     std::fs::remove_dir_all(tmp).unwrap();
 }
 
+/// The library's Hub tab over a made-up hub (all in a temporary place):
+/// its cards, shelves and windows, then the drive gone and back.
+///   LENTA_SHOT_DIR=/tmp/shots cargo test hub_tab -- --ignored --nocapture
+#[test]
+#[ignore]
+fn hub_tab() {
+    use crate::app::Page;
+    use crate::ui::library::LibTab;
+    let dir = std::env::var_os("LENTA_SHOT_DIR").map(PathBuf::from);
+    let tmp = std::env::temp_dir().join(format!("lenta-hub-tab-{}", std::process::id()));
+    let (data, disk) = (tmp.join("data"), tmp.join("disk"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&disk).unwrap();
+    let _ = std::fs::copy(crate::progs::data_dir().join("programs.json"), data.join("programs.json"));
+    unsafe {
+        std::env::remove_var("LENTA_DRY_RUN");
+        std::env::set_var("LENTA_DATA", &data);
+    }
+    let root = crate::hub::prepare(&disk).unwrap();
+    let me = crate::hub::new_profile(&root, "Ник").unwrap();
+    crate::hub::join(&root, &me).unwrap();
+    let games = crate::sources::scan(&crate::config::Config::default());
+    let own = games
+        .iter()
+        .find(|g| g.source == crate::game::Source::Own && g.installed)
+        .expect("an own game")
+        .title
+        .clone();
+    unsafe { std::env::set_var("LENTA_DRY_RUN", "1") };
+    let put = |title: &str, device: &str, whole: bool, id: Option<u32>, gb: u64| {
+        let name = crate::hub::game_id(None, title);
+        let d = root.join("games").join(format!("{name}__{device}"));
+        std::fs::create_dir_all(d.join("Game")).unwrap();
+        let c = crate::shelf::Copy {
+            title: title.into(),
+            folder: "Game".into(),
+            exe: "game.exe".into(),
+            whole,
+            device: device.into(),
+            device_name: device.into(),
+            time: crate::progs::now(),
+            bytes: gb << 30,
+            recipe: crate::kit::Recipe { steam_id: id, ..Default::default() },
+            ..Default::default()
+        };
+        crate::hub::write(&d.join("game.json"), &c).unwrap();
+    };
+    let mut h = harness([1600.0, 900.0]);
+    h.state_mut().cfg.lang = crate::i18n::Lang::Ru;
+    crate::i18n::set(crate::i18n::Lang::Ru);
+    for _ in 0..300 {
+        h.step();
+        if !h.state().scanning {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let look = |h: &mut Harness<'static, App>, n: Option<usize>| {
+        h.state_mut().hub_look();
+        for _ in 0..100 {
+            settle(h, 1);
+            let now = h.state().hubtab.list.as_ref().map(|r| r.as_ref().ok().map(Vec::len));
+            if now == Some(n) {
+                return;
+            }
+        }
+        panic!("the hub was not read");
+    };
+    h.state_mut().go(Page::Library);
+    let tabs = h.state().lib_tabs();
+    assert_eq!(tabs[tabs.len() - 1], LibTab::Mine);
+    h.state_mut().lib.filter = tabs.iter().position(|t| *t == LibTab::Hub).expect("the Hub tab");
+    h.state_mut().libv.side = false;
+    look(&mut h, Some(0));
+    snap(&mut h, &dir, "hubtab-empty");
+    put(&own, "laptop", true, None, 7);
+    put("Hollow Knight", "rog-ally", true, Some(367520), 9);
+    put("Hades", "laptop", true, Some(1145360), 15);
+    put("Hades", "rog-ally", true, Some(1145360), 15);
+    put("Celeste", "laptop", false, Some(504230), 1);
+    look(&mut h, Some(4));
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    snap(&mut h, &dir, "hubtab");
+    let find = |h: &Harness<'static, App>, id: &str| {
+        let Some(Ok(l)) = &h.state().hubtab.list else { panic!() };
+        l.iter().position(|e| e.id == id).unwrap() + 1
+    };
+    // Two copies: which of them; then the window of one.
+    h.state_mut().lib.sel = find(&h, "hades");
+    h.state_mut().handle(Action::Accept);
+    assert_eq!(h.state().modals.choose.as_ref().unwrap().rows.len(), 2);
+    snap(&mut h, &dir, "hubtab-copies");
+    h.state_mut().handle(Action::Accept);
+    assert_eq!(h.state().modals.choose.as_ref().unwrap().rows.len(), 3);
+    h.state_mut().handle(Action::Back);
+    // One that is here: its page is the first, and opens.
+    h.state_mut().lib.sel = find(&h, &crate::hub::game_id(None, &own));
+    h.state_mut().handle(Action::Actions);
+    assert_eq!(h.state().modals.choose.as_ref().unwrap().rows.len(), 4);
+    snap(&mut h, &dir, "hubtab-here");
+    h.state_mut().handle(Action::Accept);
+    assert!(h.state().game.is_some(), "its page");
+    h.state_mut().game = None;
+    // Not whole: nothing to take.
+    h.state_mut().lib.sel = find(&h, "celeste");
+    h.state_mut().handle(Action::Select);
+    assert!(!h.state().modals.choose.as_ref().unwrap().rows[0].on);
+    h.state_mut().handle(Action::Back);
+    // The first tile: which to put there.
+    h.state_mut().lib.sel = 0;
+    h.state_mut().handle(Action::Accept);
+    snap(&mut h, &dir, "hubtab-put");
+    assert!(h.state().modals.choose.is_some());
+    h.state_mut().handle(Action::Back);
+    // The shelves: all, not here, here.
+    h.state_mut().libv.side = true;
+    h.state_mut().handle(Action::Down);
+    snap(&mut h, &dir, "hubtab-away");
+    h.state_mut().handle(Action::Down);
+    settle(&mut h, 3);
+    assert_eq!(h.state().libv.shelf, 2);
+    // The drive gone, and back by itself.
+    let off = tmp.join("off");
+    std::fs::rename(&root, &off).unwrap();
+    look(&mut h, None);
+    snap(&mut h, &dir, "hubtab-unplugged");
+    std::fs::rename(&off, &root).unwrap();
+    for _ in 0..100 {
+        settle(&mut h, 1);
+        if matches!(h.state().hubtab.list, Some(Ok(_))) {
+            break;
+        }
+    }
+    assert!(matches!(h.state().hubtab.list, Some(Ok(_))), "not back by itself");
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
 /// A made-up own game moved for real between two file systems and back
 /// (all in temporary folders), stopped half way, and in use.
 ///   cargo test relocates_for_real -- --ignored --nocapture
